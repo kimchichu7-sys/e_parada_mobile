@@ -43,7 +43,18 @@ class NotificationService {
         syncUnreadCount(0);
         return;
       }
-      await fetchInbox();
+      final response = await ApiClient.get(
+        'notifications/unread-count',
+        headers: AuthService.bearerHeaders(token),
+      );
+      if (response.statusCode == 200) {
+        final body = ApiClient.decodeObject(response);
+        _syncUnreadFromBody(body);
+        return;
+      }
+      if (response.statusCode == 404) {
+        await fetchInbox();
+      }
     } catch (_) {
       if (!silent) rethrow;
     }

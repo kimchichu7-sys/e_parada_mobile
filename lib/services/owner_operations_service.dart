@@ -32,6 +32,16 @@ class CheckpointResult {
   final List<CheckpointTransaction> transactions;
 }
 
+class OwnerReservationActionResult {
+  const OwnerReservationActionResult({
+    required this.message,
+    this.reservation,
+  });
+
+  final String message;
+  final OwnerReservation? reservation;
+}
+
 class OwnerOperationsService {
   static const vehicleTypes = [
     'Motorcycle',
@@ -166,8 +176,15 @@ class OwnerOperationsService {
     ).map(OwnerReservation.fromJson).toList(growable: false);
   }
 
-  static Future<String> approveReservation(int reservationId, {String? notes}) {
-    return _reservationAction(
+  static Future<String> approveReservation(int reservationId, {String? notes}) async {
+    return (await approveReservationWithResult(reservationId, notes: notes)).message;
+  }
+
+  static Future<OwnerReservationActionResult> approveReservationWithResult(
+    int reservationId, {
+    String? notes,
+  }) {
+    return _reservationActionWithResult(
       '$reservationId/approve',
       body: {'owner_response_notes': notes ?? ''},
     );
@@ -176,15 +193,29 @@ class OwnerOperationsService {
   static Future<String> rejectReservation(
     int reservationId, {
     required String notes,
+  }) async {
+    return (await rejectReservationWithResult(reservationId, notes: notes)).message;
+  }
+
+  static Future<OwnerReservationActionResult> rejectReservationWithResult(
+    int reservationId, {
+    required String notes,
   }) {
-    return _reservationAction(
+    return _reservationActionWithResult(
       '$reservationId/reject',
       body: {'owner_response_notes': notes},
     );
   }
 
-  static Future<String> cancelReservation(int reservationId, {String? reason}) {
-    return _reservationAction(
+  static Future<String> cancelReservation(int reservationId, {String? reason}) async {
+    return (await cancelReservationWithResult(reservationId, reason: reason)).message;
+  }
+
+  static Future<OwnerReservationActionResult> cancelReservationWithResult(
+    int reservationId, {
+    String? reason,
+  }) {
+    return _reservationActionWithResult(
       '$reservationId/cancel',
       body: {'cancellation_reason': reason ?? ''},
     );
@@ -193,15 +224,33 @@ class OwnerOperationsService {
   static Future<String> markPaid(
     int reservationId, {
     required String paymentMethod,
+  }) async {
+    return (await markPaidWithResult(
+      reservationId,
+      paymentMethod: paymentMethod,
+    ))
+        .message;
+  }
+
+  static Future<OwnerReservationActionResult> markPaidWithResult(
+    int reservationId, {
+    required String paymentMethod,
   }) {
-    return _reservationAction(
+    return _reservationActionWithResult(
       '$reservationId/mark-paid',
       body: {'payment_method': paymentMethod},
     );
   }
 
-  static Future<String> approveExtension(int reservationId, {String? notes}) {
-    return _reservationAction(
+  static Future<String> approveExtension(int reservationId, {String? notes}) async {
+    return (await approveExtensionWithResult(reservationId, notes: notes)).message;
+  }
+
+  static Future<OwnerReservationActionResult> approveExtensionWithResult(
+    int reservationId, {
+    String? notes,
+  }) {
+    return _reservationActionWithResult(
       '$reservationId/extension/approve',
       body: {'extension_owner_notes': notes ?? ''},
     );
@@ -210,8 +259,15 @@ class OwnerOperationsService {
   static Future<String> rejectExtension(
     int reservationId, {
     required String notes,
+  }) async {
+    return (await rejectExtensionWithResult(reservationId, notes: notes)).message;
+  }
+
+  static Future<OwnerReservationActionResult> rejectExtensionWithResult(
+    int reservationId, {
+    required String notes,
   }) {
-    return _reservationAction(
+    return _reservationActionWithResult(
       '$reservationId/extension/reject',
       body: {'extension_owner_notes': notes},
     );
@@ -299,7 +355,7 @@ class OwnerOperationsService {
         'Parking space marked as available.';
   }
 
-  static Future<String> _reservationAction(
+  static Future<OwnerReservationActionResult> _reservationActionWithResult(
     String action, {
     required Map<String, dynamic> body,
   }) async {
@@ -310,8 +366,15 @@ class OwnerOperationsService {
     );
     ApiClient.requireStatus(response, const {200});
     unawaited(NotificationService.refreshUnreadCount());
-    return ApiClient.decodeObject(response)['message']?.toString() ??
-        'Reservation updated.';
+    final decoded = ApiClient.decodeObject(response);
+    final rawReservation = decoded['reservation'];
+    final updated = rawReservation is Map
+        ? OwnerReservation.fromJson(Map<String, dynamic>.from(rawReservation))
+        : null;
+    return OwnerReservationActionResult(
+      message: decoded['message']?.toString() ?? 'Reservation updated.',
+      reservation: updated,
+    );
   }
 
   static Future<Map<String, String>> _headers() async {

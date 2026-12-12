@@ -462,4 +462,33 @@ void main() {
       expect(find.text('Photo scan: mismatch detected'), findsOneWidget);
     },
   );
+
+  test(
+    'NotificationService.refreshUnreadCount prefers lightweight unread-count endpoint',
+    () async {
+      var countCalls = 0;
+      var inboxCalls = 0;
+      ApiClient.setClientForTesting(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/notifications/unread-count') &&
+              request.method == 'GET') {
+            countCalls += 1;
+            return _jsonResponse({'unread_count': 7});
+          }
+          if (request.url.path.endsWith('/notifications') &&
+              request.method == 'GET') {
+            inboxCalls += 1;
+            return _jsonResponse({'notifications': [], 'unread_count': 99});
+          }
+          return _jsonResponse({'message': 'Unhandled'}, statusCode: 404);
+        }),
+      );
+
+      await NotificationService.refreshUnreadCount();
+
+      expect(countCalls, 1);
+      expect(inboxCalls, 0);
+      expect(NotificationService.unreadCountNotifier.value, 7);
+    },
+  );
 }

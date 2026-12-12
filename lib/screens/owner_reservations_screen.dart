@@ -75,8 +75,28 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     _fetch();
   }
 
+  void _applyUpdatedReservation(OwnerReservation updated) {
+    if (_reservations == null) return;
+    final list = List<OwnerReservation>.from(_reservations!);
+    final idx = list.indexWhere((r) => r.id == updated.id);
+    final matchesFilter = _status.isEmpty || updated.status == _status;
+    if (idx != -1) {
+      if (matchesFilter) {
+        list[idx] = updated;
+      } else {
+        list.removeAt(idx);
+      }
+    } else if (matchesFilter) {
+      list.insert(0, updated);
+    }
+    setState(() {
+      _reservations = list;
+      _errorMessage = null;
+    });
+  }
+
   Future<void> _perform(
-    Future<String> Function() action, {
+    Future<OwnerReservationActionResult> Function() action, {
     VoidCallback? onOptimistic,
   }) async {
     if (_acting) return;
@@ -87,12 +107,20 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     onOptimistic?.call();
 
     try {
-      final message = await action();
+      final result = await action();
+      if (!mounted) return;
+      if (result.reservation != null) {
+        _applyUpdatedReservation(result.reservation!);
+      } else {
+        await _refresh();
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        SnackBar(
+          content: Text(result.message),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
-      await _refresh();
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,7 +147,7 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (notes == null) return;
     await _perform(
-      () => OwnerOperationsService.approveReservation(
+      () => OwnerOperationsService.approveReservationWithResult(
         reservation.id,
         notes: notes,
       ),
@@ -147,7 +175,7 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (notes == null) return;
     await _perform(
-      () => OwnerOperationsService.rejectReservation(
+      () => OwnerOperationsService.rejectReservationWithResult(
         reservation.id,
         notes: notes,
       ),
@@ -174,7 +202,7 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (reason == null) return;
     await _perform(
-      () => OwnerOperationsService.cancelReservation(
+      () => OwnerOperationsService.cancelReservationWithResult(
         reservation.id,
         reason: reason,
       ),
@@ -209,7 +237,7 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (method == null) return;
     await _perform(
-      () => OwnerOperationsService.markPaid(
+      () => OwnerOperationsService.markPaidWithResult(
         reservation.id,
         paymentMethod: method,
       ),
@@ -224,8 +252,10 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (notes == null) return;
     await _perform(
-      () =>
-          OwnerOperationsService.approveExtension(reservation.id, notes: notes),
+      () => OwnerOperationsService.approveExtensionWithResult(
+        reservation.id,
+        notes: notes,
+      ),
     );
   }
 
@@ -238,8 +268,10 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     );
     if (notes == null) return;
     await _perform(
-      () =>
-          OwnerOperationsService.rejectExtension(reservation.id, notes: notes),
+      () => OwnerOperationsService.rejectExtensionWithResult(
+        reservation.id,
+        notes: notes,
+      ),
     );
   }
 

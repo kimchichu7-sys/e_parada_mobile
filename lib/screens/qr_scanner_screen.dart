@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -73,7 +75,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     if (credential == null) return;
 
     _handled = true;
-    await _scannerController.stop();
+    unawaited(_scannerController.stop().catchError((_) {}));
     if (mounted) Navigator.pop(context, credential);
   }
 

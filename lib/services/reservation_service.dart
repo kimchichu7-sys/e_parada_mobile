@@ -7,6 +7,16 @@ import 'api_client.dart';
 import 'auth_service.dart';
 import 'notification_service.dart';
 
+class ReservationActionResult {
+  const ReservationActionResult({
+    required this.message,
+    this.reservation,
+  });
+
+  final String message;
+  final DriverReservation? reservation;
+}
+
 class ReservationService {
   static Future<List<DriverReservation>> fetchReservations() async {
     final response = await ApiClient.get(
@@ -82,6 +92,13 @@ class ReservationService {
   }
 
   static Future<String> cancel(int reservationId, {String? reason}) async {
+    return (await cancelWithResult(reservationId, reason: reason)).message;
+  }
+
+  static Future<ReservationActionResult> cancelWithResult(
+    int reservationId, {
+    String? reason,
+  }) async {
     final response = await ApiClient.patchJson(
       'driver/reservations/$reservationId/cancel',
       headers: await _headers(),
@@ -89,10 +106,31 @@ class ReservationService {
     );
     ApiClient.requireStatus(response, const {200});
     unawaited(NotificationService.refreshUnreadCount());
-    return _message(response, 'Reservation cancelled.');
+    return _actionResult(response, 'Reservation cancelled.');
   }
 
   static Future<String> reschedule({
+    required int reservationId,
+    required int vehicleId,
+    required String reservationDate,
+    required String endDate,
+    required String startTime,
+    required String endTime,
+    String? reason,
+  }) async {
+    return (await rescheduleWithResult(
+      reservationId: reservationId,
+      vehicleId: vehicleId,
+      reservationDate: reservationDate,
+      endDate: endDate,
+      startTime: startTime,
+      endTime: endTime,
+      reason: reason,
+    ))
+        .message;
+  }
+
+  static Future<ReservationActionResult> rescheduleWithResult({
     required int reservationId,
     required int vehicleId,
     required String reservationDate,
@@ -115,7 +153,7 @@ class ReservationService {
     );
     ApiClient.requireStatus(response, const {200});
     unawaited(NotificationService.refreshUnreadCount());
-    return _message(response, 'Reservation rescheduled.');
+    return _actionResult(response, 'Reservation rescheduled.');
   }
 
   static Future<String> requestExtension({
@@ -144,6 +182,21 @@ class ReservationService {
     String? referenceNumber,
     UploadFileData? paymentProof,
   }) async {
+    return (await submitPaymentWithResult(
+      reservationId: reservationId,
+      paymentMethod: paymentMethod,
+      referenceNumber: referenceNumber,
+      paymentProof: paymentProof,
+    ))
+        .message;
+  }
+
+  static Future<ReservationActionResult> submitPaymentWithResult({
+    required int reservationId,
+    required String paymentMethod,
+    String? referenceNumber,
+    UploadFileData? paymentProof,
+  }) async {
     final fields = {'payment_method': paymentMethod};
     if (referenceNumber != null && referenceNumber.isNotEmpty) {
       fields['reference_number'] = referenceNumber;
@@ -156,7 +209,7 @@ class ReservationService {
     );
     ApiClient.requireStatus(response, const {200});
     unawaited(NotificationService.refreshUnreadCount());
-    return _message(response, 'Payment submitted.');
+    return _actionResult(response, 'Payment submitted.');
   }
 
   static Future<Map<String, dynamic>> createCheckoutSession(
@@ -222,6 +275,19 @@ class ReservationService {
     required int targetParkingSpaceId,
     required int targetParkingSlotId,
   }) async {
+    return (await rebookReservationWithResult(
+      reservationId: reservationId,
+      targetParkingSpaceId: targetParkingSpaceId,
+      targetParkingSlotId: targetParkingSlotId,
+    ))
+        .message;
+  }
+
+  static Future<ReservationActionResult> rebookReservationWithResult({
+    required int reservationId,
+    required int targetParkingSpaceId,
+    required int targetParkingSlotId,
+  }) async {
     final response = await ApiClient.postJson(
       'driver/reservations/$reservationId/rebook',
       headers: await _headers(),
@@ -232,12 +298,30 @@ class ReservationService {
     );
     ApiClient.requireStatus(response, const {200});
     unawaited(NotificationService.refreshUnreadCount());
-    return _message(response, 'Rebooking requested. Awaiting space owner approval.');
+    return _actionResult(
+      response,
+      'Rebooking requested. Awaiting space owner approval.',
+    );
   }
 
   static Future<Map<String, String>> _headers() async {
     final token = await AuthService.requireToken();
     return AuthService.bearerHeaders(token);
+  }
+
+  static ReservationActionResult _actionResult(
+    dynamic response,
+    String fallback,
+  ) {
+    final decoded = ApiClient.decodeObject(response);
+    final raw = decoded['reservation'];
+    final updated = raw is Map
+        ? DriverReservation.fromJson(Map<String, dynamic>.from(raw))
+        : null;
+    return ReservationActionResult(
+      message: decoded['message']?.toString() ?? fallback,
+      reservation: updated,
+    );
   }
 
   static String _message(dynamic response, String fallback) {

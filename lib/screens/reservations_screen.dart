@@ -18,9 +18,14 @@ import 'map_screen.dart';
 import 'reservation_conversation_screen.dart';
 
 class ReservationsScreen extends StatefulWidget {
-  const ReservationsScreen({super.key, this.initialTabIndex = 0});
+  const ReservationsScreen({
+    super.key,
+    this.initialTabIndex = 0,
+    this.isActive = true,
+  });
 
   final int initialTabIndex;
+  final bool isActive;
 
   @override
   State<ReservationsScreen> createState() => _ReservationsScreenState();
@@ -47,6 +52,16 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       initialIndex: widget.initialTabIndex.clamp(0, 2),
     );
     _fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReservationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive && !widget.isActive) {
+      _stopStatusPoll();
+    } else if (!oldWidget.isActive && widget.isActive) {
+      unawaited(_refresh());
+    }
   }
 
   @override
@@ -87,10 +102,12 @@ class _ReservationsScreenState extends State<ReservationsScreen>
   }
 
   void _scheduleNextStatusPoll() {
-    if (_disposed || !mounted || !_shouldPollStatus) return;
+    if (_disposed || !mounted || !_shouldPollStatus || !widget.isActive) return;
     _stopStatusPoll();
-    _statusPollTimer = Timer(const Duration(seconds: 3), () {
-      if (_disposed || !mounted || !_shouldPollStatus || _refreshing) return;
+    _statusPollTimer = Timer(const Duration(seconds: 8), () {
+      if (_disposed || !mounted || !_shouldPollStatus || !widget.isActive || _refreshing) {
+        return;
+      }
       unawaited(_refresh());
     });
   }
@@ -173,18 +190,49 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     }
   }
 
-  Future<void> _perform(Future<String> Function() action) async {
+  Future<void> _applyUpdatedReservation(DriverReservation updated) async {
+    if (_reservations == null) {
+      await _refresh();
+      return;
+    }
+    final list = List<DriverReservation>.from(_reservations!);
+    final idx = list.indexWhere((r) => r.id == updated.id);
+    if (idx != -1) {
+      list[idx] = updated;
+    } else {
+      list.insert(0, updated);
+    }
+    await OfflineParkingPassService.cacheReservations(list);
+    if (!mounted || _disposed) return;
+    setState(() {
+      _reservations = list;
+      _errorMessage = null;
+    });
+    _checkPendingPoll(list);
+  }
+
+  Future<void> _performWithResult(
+    Future<ReservationActionResult> Function() action,
+  ) async {
     if (_acting) return;
     setState(() {
       _acting = true;
     });
     try {
-      final message = await action();
+      final result = await action();
+      if (!mounted) return;
+      if (result.reservation != null) {
+        await _applyUpdatedReservation(result.reservation!);
+      } else {
+        await _refresh();
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        SnackBar(
+          content: Text(result.message),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
-      await _refresh();
     } catch (error) {
       if (!mounted) return;
       await showDialog<void>(
@@ -208,6 +256,12 @@ class _ReservationsScreenState extends State<ReservationsScreen>
         });
       }
     }
+  }
+
+  Future<void> _perform(Future<String> Function() action) async {
+    await _performWithResult(
+      () async => ReservationActionResult(message: await action()),
+    );
   }
 
   Future<void> _cancel(DriverReservation reservation) async {
@@ -252,8 +306,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     final reason = controller.text.trim();
     controller.dispose();
     if (confirmed != true) return;
-    await _perform(
-      () => ReservationService.cancel(reservation.id, reason: reason),
+    await _performWithResult(
+      () => ReservationService.cancelWithResult(reservation.id, reason: reason),
     );
   }
 
@@ -326,8 +380,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
 
     if (selection == null) return;
 
-    await _perform(
-      () => ReservationService.rebookReservation(
+    await _performWithResult(
+      () => ReservationService.rebookReservationWithResult(
         reservationId: reservation.id,
         targetParkingSpaceId: selection.targetParkingSpaceId,
         targetParkingSlotId: selection.targetParkingSlotId,
@@ -357,8 +411,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
 
     final selection = await showRescheduleDialog(context, reservation);
     if (selection == null) return;
-    await _perform(
-      () => ReservationService.reschedule(
+    await _performWithResult(
+      () => ReservationService.rescheduleWithResult(
         reservationId: reservation.id,
         vehicleId: reservation.vehicleId,
         reservationDate: selection.reservationDate,
@@ -395,8 +449,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     final selection = await showBillingPaymentDialog(context, reservation);
     if (selection == null) return;
     final file = selection.proof;
-    await _perform(
-      () async => ReservationService.submitPayment(
+    await _performWithResult(
+      () async => ReservationService.submitPaymentWithResult(
         reservationId: reservation.id,
         paymentMethod: selection.method,
         referenceNumber: selection.gcashReference,

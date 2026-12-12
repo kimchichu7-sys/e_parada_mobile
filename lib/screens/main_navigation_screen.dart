@@ -26,6 +26,14 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
+  late final List<bool> _activatedTabs = List<bool>.generate(
+    _destinations.length,
+    (index) => index == 0,
+  );
+  late final List<Widget?> _cachedPages = List<Widget?>.filled(
+    _destinations.length,
+    null,
+  );
 
   @override
   void initState() {
@@ -37,6 +45,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   Future<void> _checkPostVerificationTerms() async {
     if (!mounted) return;
+    if (widget.user.emailVerified && widget.user.termsAccepted) {
+      return;
+    }
     if (widget.user.emailVerified && !widget.user.termsAccepted) {
       await TermsAndConditionsDialog.show(context);
       return;
@@ -52,28 +63,53 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
-  late final List<Widget> _pages = widget.user.isDriver
-      ? const [
-          FindScreen(),
-          ReservationsScreen(),
-          VehicleGarageScreen(),
-          ProfileScreen(),
-        ]
-      : widget.user.isParkingOwner
-      ? [
-          DashboardScreen(user: widget.user),
-          const OwnerSpacesScreen(),
-          const OwnerReservationsScreen(),
-          const OwnerCheckpointScreen(),
-          const ProfileScreen(),
-        ]
-      : [
-          DashboardScreen(user: widget.user),
-          const AdminReviewsScreen(),
-          const AdminReservationsScreen(),
-          const AdminOperationsScreen(),
-          const ProfileScreen(),
-        ];
+  Widget _buildTabPage(int index) {
+    if (widget.user.isDriver) {
+      return switch (index) {
+        0 => const FindScreen(),
+        1 => ReservationsScreen(isActive: _selectedIndex == 1),
+        2 => const VehicleGarageScreen(),
+        _ => const ProfileScreen(),
+      };
+    }
+
+    if (widget.user.isParkingOwner) {
+      return switch (index) {
+        0 => DashboardScreen(user: widget.user),
+        1 => const OwnerSpacesScreen(),
+        2 => const OwnerReservationsScreen(),
+        3 => const OwnerCheckpointScreen(),
+        _ => const ProfileScreen(),
+      };
+    }
+
+    return switch (index) {
+      0 => DashboardScreen(user: widget.user),
+      1 => const AdminReviewsScreen(),
+      2 => const AdminReservationsScreen(),
+      3 => const AdminOperationsScreen(),
+      _ => const ProfileScreen(),
+    };
+  }
+
+  List<Widget> _buildLazyChildren() {
+    return List<Widget>.generate(_destinations.length, (index) {
+      if (!_activatedTabs[index]) {
+        return const SizedBox.shrink();
+      }
+      if (widget.user.isDriver && index == 1) {
+        return ReservationsScreen(isActive: _selectedIndex == 1);
+      }
+      return _cachedPages[index] ??= _buildTabPage(index);
+    });
+  }
+
+  void _selectTab(int index) {
+    setState(() {
+      _selectedIndex = index;
+      _activatedTabs[index] = true;
+    });
+  }
 
   late final List<NavigationDestination> _destinations = widget.user.isDriver
       ? const [
@@ -159,6 +195,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final orientation = MediaQuery.orientationOf(context);
     final isLandscape = orientation == Orientation.landscape;
 
+    final children = _buildLazyChildren();
+
     if (isLandscape) {
       return Scaffold(
         body: Row(
@@ -167,9 +205,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               right: false,
               child: NavigationRail(
                 selectedIndex: _selectedIndex,
-                onDestinationSelected: (index) {
-                  setState(() => _selectedIndex = index);
-                },
+                onDestinationSelected: _selectTab,
                 labelType: NavigationRailLabelType.all,
                 destinations: _destinations.map((d) {
                   return NavigationRailDestination(
@@ -184,7 +220,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             Expanded(
               child: IndexedStack(
                 index: _selectedIndex,
-                children: _pages,
+                children: children,
               ),
             ),
           ],
@@ -193,13 +229,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
 
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: _pages),
+      body: IndexedStack(index: _selectedIndex, children: children),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        onDestinationSelected: (index) {
-          setState(() => _selectedIndex = index);
-        },
+        onDestinationSelected: _selectTab,
         destinations: _destinations,
       ),
     );
