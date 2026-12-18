@@ -123,14 +123,13 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
   }
 
   Future<void> _loadVehicles() async {
+    BookingDraft? draft;
     try {
-      final results = await Future.wait([
-        VehicleService.fetchVehicles(),
-        BookingDraftService.loadDraft(widget.parkingSpaceId),
-      ]);
-      final result = results[0] as VehicleListResult;
-      final draft = results[1] as BookingDraft?;
+      draft = await BookingDraftService.loadDraft(widget.parkingSpaceId);
+    } catch (_) {}
 
+    try {
+      final result = await VehicleService.fetchVehicles();
       final approved = result.vehicles
           .where((vehicle) => vehicle.isApproved)
           .toList();
@@ -139,7 +138,7 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       Vehicle? matchingVehicle;
       bool restored = false;
 
-      if (draft != null && widget.initialStartDate == null) {
+      if (draft != null) {
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
         final parsedStart = DateTime.tryParse(draft.startDate);
@@ -152,10 +151,35 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
             parsedEnd != null &&
             parsedStartTime != null &&
             parsedEndTime != null) {
-          _startDate = parsedStart;
-          _endDate = parsedEnd.isBefore(parsedStart) ? parsedStart : parsedEnd;
-          _startTime = parsedStartTime;
-          _endTime = parsedEndTime;
+          final startDt = DateTime(
+            parsedStart.year,
+            parsedStart.month,
+            parsedStart.day,
+            parsedStartTime.hour,
+            parsedStartTime.minute,
+          );
+          final endDt = DateTime(
+            parsedEnd.year,
+            parsedEnd.month,
+            parsedEnd.day,
+            parsedEndTime.hour,
+            parsedEndTime.minute,
+          );
+          if (startDt.isBefore(now)) {
+            final bumped = now.add(const Duration(hours: 1));
+            _startDate = DateTime(bumped.year, bumped.month, bumped.day);
+            _startTime = TimeOfDay(hour: bumped.hour, minute: 0);
+            final bumpedEnd = bumped.add(const Duration(hours: 1));
+            _endDate = DateTime(bumpedEnd.year, bumpedEnd.month, bumpedEnd.day);
+            _endTime = TimeOfDay(hour: bumpedEnd.hour, minute: 0);
+          } else {
+            _startDate = parsedStart;
+            _endDate = endDt.isAfter(startDt) ? parsedEnd : parsedStart;
+            _startTime = parsedStartTime;
+            _endTime = endDt.isAfter(startDt)
+                ? parsedEndTime
+                : TimeOfDay(hour: (parsedStartTime.hour + 1) % 24, minute: parsedStartTime.minute);
+          }
           _pendingDraftSlotId = draft.slotId;
           if (draft.authorizedDriverName != null &&
               draft.authorizedDriverName!.isNotEmpty) {
@@ -192,8 +216,12 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       if (approved.isNotEmpty) await _checkAvailability();
     } catch (error) {
       if (!mounted) return;
+      final hasOfflineDraft = draft != null;
       setState(() {
-        _error = error.toString();
+        _draftRestored = hasOfflineDraft;
+        _error = hasOfflineDraft
+            ? '${error.toString()} (Your unfinished booking draft is saved locally and will restore once you reconnect.)'
+            : error.toString();
         _loading = false;
       });
     }
