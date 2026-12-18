@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/parking_layout_config.dart';
 import '../models/reservation_availability.dart';
 
 enum ParkingGridLayout {
@@ -14,12 +15,16 @@ class VisualParkingGrid extends StatefulWidget {
     required this.selectedSlot,
     required this.onSlotSelected,
     this.initialLayout = ParkingGridLayout.floorPlan,
+    this.layoutConfig = const ParkingLayoutConfig(),
+    this.slotCountsByVehicleType = const {},
   });
 
   final List<ReservationSlot> slots;
   final ReservationSlot? selectedSlot;
   final ValueChanged<ReservationSlot> onSlotSelected;
   final ParkingGridLayout initialLayout;
+  final ParkingLayoutConfig layoutConfig;
+  final Map<String, int> slotCountsByVehicleType;
 
   @override
   State<VisualParkingGrid> createState() => _VisualParkingGridState();
@@ -150,6 +155,35 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
         ),
         const SizedBox(height: 10),
 
+        // Vehicle-Type Capacity Breakdown (when available)
+        if (widget.slotCountsByVehicleType.isNotEmpty) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: widget.slotCountsByVehicleType.entries.map((entry) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colors.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Text(
+                  '${entry.key}: ${entry.value} ${entry.value == 1 ? 'slot' : 'slots'}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: colors.primary,
+                  ),
+                ),
+              );
+            }).toList(growable: false),
+          ),
+          const SizedBox(height: 10),
+        ],
+
         // Legend
         _buildLegend(context),
         const SizedBox(height: 14),
@@ -206,13 +240,17 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
           ),
 
         // Visual Viewport
-        AnimatedCrossFade(
-          duration: const Duration(milliseconds: 250),
-          crossFadeState: _layout == ParkingGridLayout.floorPlan
-              ? CrossFadeState.showFirst
-              : CrossFadeState.showSecond,
-          firstChild: _buildFloorPlanLayout(context),
-          secondChild: _buildCompactGridLayout(context),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: _layout == ParkingGridLayout.floorPlan
+              ? KeyedSubtree(
+                  key: const ValueKey('interactive-map'),
+                  child: _buildFloorPlanLayout(context),
+                )
+              : KeyedSubtree(
+                  key: const ValueKey('compact-grid'),
+                  child: _buildCompactGridLayout(context),
+                ),
         ),
       ],
     );
@@ -252,69 +290,154 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
     );
   }
 
-  Widget _buildFloorPlanLayout(BuildContext context) {
-    final leftSlots = <ReservationSlot>[];
-    final rightSlots = <ReservationSlot>[];
+  double _normalizeRot(double value, double fallback) {
+    if (value == 0 || value == 45 || value == 90) return value;
+    return fallback;
+  }
 
-    for (var i = 0; i < widget.slots.length; i++) {
-      if (i % 2 == 0) {
-        leftSlots.add(widget.slots[i]);
-      } else {
-        rightSlots.add(widget.slots[i]);
-      }
-    }
-
-    final rowCount = leftSlots.length > rightSlots.length ? leftSlots.length : rightSlots.length;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
+  Widget _entranceGateBanner({bool vertical = false}) {
+    final badge = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: vertical ? 8 : 16,
+        vertical: vertical ? 10 : 6,
+      ),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B), // Asphalt dark floor plan
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF334155), width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+        color: const Color(0xFFFBBF24),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            widget.layoutConfig.entrance == 'bottom'
+                ? Icons.arrow_upward_rounded
+                : Icons.arrow_downward_rounded,
+            size: 15,
+            color: Colors.black,
+          ),
+          const SizedBox(width: 6),
+          const Text(
+            'DRIVEWAY ENTRY & AISLE',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.0,
+              color: Colors.black,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(
+            widget.layoutConfig.entrance == 'bottom'
+                ? Icons.arrow_upward_rounded
+                : Icons.arrow_downward_rounded,
+            size: 15,
+            color: Colors.black,
           ),
         ],
       ),
-      child: Column(
-        children: [
-          // Entry Gate Indicator
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFBBF24),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_downward_rounded, size: 16, color: Colors.black),
-                SizedBox(width: 6),
-                Text(
-                  'DRIVEWAY ENTRY & AISLE',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.1,
-                    color: Colors.black,
-                  ),
-                ),
-                SizedBox(width: 6),
-                Icon(Icons.arrow_downward_rounded, size: 16, color: Colors.black),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
+    );
+    if (vertical) {
+      return RotatedBox(quarterTurns: 3, child: badge);
+    }
+    return Center(child: badge);
+  }
 
-          // Parking Aisle and Stalls
+  Widget _buildFloorPlanLayout(BuildContext context) {
+    final cfg = widget.layoutConfig;
+    final defaultRot = cfg.defaultRotation;
+
+    Widget buildBody() {
+      if (cfg.layout == 'single_row') {
+        return Column(
+          children: [
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: widget.slots.map((slot) {
+                final rot = _normalizeRot(slot.layoutRotation, defaultRot);
+                return SizedBox(
+                  width: rot == 90 ? 170 : 138,
+                  child: _ParkingStallCard(
+                    slot: slot,
+                    isSelected: widget.selectedSlot?.id == slot.id,
+                    onTap: () => widget.onSlotSelected(slot),
+                    alignment: StallAlignment.left,
+                    rotation: rot,
+                  ),
+                );
+              }).toList(growable: false),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFFDE047).withValues(alpha: 0.4),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                'SINGLE-SIDE DRIVEWAY LANE',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: Color(0xFFFDE047),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
+      if (cfg.layout == 'grid') {
+        final cols = cfg.columns.clamp(2, 4);
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: widget.slots.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: cfg.orientation == 'horizontal' ? 1.85 : 1.35,
+          ),
+          itemBuilder: (ctx, i) {
+            final slot = widget.slots[i];
+            final rot = _normalizeRot(slot.layoutRotation, defaultRot);
+            return _ParkingStallCard(
+              slot: slot,
+              isSelected: widget.selectedSlot?.id == slot.id,
+              onTap: () => widget.onSlotSelected(slot),
+              alignment: StallAlignment.left,
+              rotation: rot,
+            );
+          },
+        );
+      }
+
+      // Default: two_sided aisle
+      final leftSlots = <ReservationSlot>[];
+      final rightSlots = <ReservationSlot>[];
+      for (var i = 0; i < widget.slots.length; i++) {
+        if (i % 2 == 0) {
+          leftSlots.add(widget.slots[i]);
+        } else {
+          rightSlots.add(widget.slots[i]);
+        }
+      }
+      final rowCount =
+          leftSlots.length > rightSlots.length ? leftSlots.length : rightSlots.length;
+
+      return Column(
+        children: [
           for (var r = 0; r < rowCount; r++) ...[
             Row(
               children: [
-                // Left Bay
                 Expanded(
                   child: r < leftSlots.length
                       ? _ParkingStallCard(
@@ -322,14 +445,13 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
                           isSelected: widget.selectedSlot?.id == leftSlots[r].id,
                           onTap: () => widget.onSlotSelected(leftSlots[r]),
                           alignment: StallAlignment.left,
+                          rotation: _normalizeRot(leftSlots[r].layoutRotation, defaultRot),
                         )
                       : const SizedBox.shrink(),
                 ),
-
-                // Center Driving Aisle Divider
                 Container(
                   width: 20,
-                  height: 90,
+                  height: 84,
                   margin: const EdgeInsets.symmetric(horizontal: 4),
                   alignment: Alignment.center,
                   child: Column(
@@ -355,8 +477,6 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
                     ],
                   ),
                 ),
-
-                // Right Bay
                 Expanded(
                   child: r < rightSlots.length
                       ? _ParkingStallCard(
@@ -364,6 +484,7 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
                           isSelected: widget.selectedSlot?.id == rightSlots[r].id,
                           onTap: () => widget.onSlotSelected(rightSlots[r]),
                           alignment: StallAlignment.right,
+                          rotation: _normalizeRot(rightSlots[r].layoutRotation, defaultRot),
                         )
                       : const SizedBox.shrink(),
                 ),
@@ -371,32 +492,96 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
             ),
             if (r < rowCount - 1) const SizedBox(height: 10),
           ],
+        ],
+      );
+    }
 
-          const SizedBox(height: 10),
-          // Exit Gate Indicator
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_downward_rounded, size: 14, color: Colors.white70),
-                SizedBox(width: 6),
-                Text(
-                  'PARKING EXIT AISLE',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-            ),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF334155), width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${cfg.layoutLabel} · ${cfg.orientationLabel}',
+                style: const TextStyle(
+                  color: Color(0xFFBAE6FD),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                '${widget.slots.length} Bays',
+                style: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (cfg.entrance == 'top') ...[
+            _entranceGateBanner(),
+            const SizedBox(height: 12),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (cfg.entrance == 'left') ...[
+                _entranceGateBanner(vertical: true),
+                const SizedBox(width: 8),
+              ],
+              Expanded(child: buildBody()),
+              if (cfg.entrance == 'right') ...[
+                const SizedBox(width: 8),
+                _entranceGateBanner(vertical: true),
+              ],
+            ],
+          ),
+          if (cfg.entrance == 'bottom') ...[
+            const SizedBox(height: 12),
+            _entranceGateBanner(),
+          ],
+          if (cfg.entrance == 'top') ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.arrow_downward_rounded, size: 14, color: Colors.white70),
+                  SizedBox(width: 6),
+                  Text(
+                    'PARKING EXIT AISLE',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -434,30 +619,39 @@ class _ParkingStallCard extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     required this.alignment,
+    this.rotation = 0,
   });
 
   final ReservationSlot slot;
   final bool isSelected;
   final VoidCallback onTap;
   final StallAlignment alignment;
+  final double rotation;
 
   @override
   Widget build(BuildContext context) {
     final isAvailable = slot.isAvailable;
     final isOccupied = slot.isOccupied;
+    final isPendingHold = !isOccupied && slot.isPendingHold;
+    final isHorizontal = rotation == 90;
+    final isAngled = rotation == 45;
 
     Color borderColor;
     Color backgroundColor;
     Color textColor;
 
     if (isSelected) {
-      borderColor = const Color(0xFF38BDF8); // Vibrant cyan-blue
+      borderColor = const Color(0xFF38BDF8);
       backgroundColor = const Color(0xFF0284C7).withValues(alpha: 0.35);
       textColor = Colors.white;
     } else if (isOccupied) {
       borderColor = const Color(0xFFEF4444).withValues(alpha: 0.5);
       backgroundColor = const Color(0xFF7F1D1D).withValues(alpha: 0.4);
       textColor = const Color(0xFFFCA5A5);
+    } else if (isAvailable && isPendingHold) {
+      borderColor = const Color(0xFFF59E0B);
+      backgroundColor = const Color(0xFF78350F).withValues(alpha: 0.4);
+      textColor = const Color(0xFFFDE68A);
     } else if (isAvailable) {
       borderColor = const Color(0xFF22C55E);
       backgroundColor = const Color(0xFF14532D).withValues(alpha: 0.35);
@@ -468,16 +662,108 @@ class _ParkingStallCard extends StatelessWidget {
       textColor = const Color(0xFF94A3B8);
     }
 
-    return Material(
+    Widget inner = Row(
+      children: [
+        Container(
+          width: isHorizontal ? 5 : 3,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            color: isSelected
+                ? const Color(0xFF38BDF8)
+                : const Color(0xFFFBBF24).withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      slot.label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                        color: textColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isSelected)
+                    const Icon(Icons.check_circle_rounded, color: Color(0xFF38BDF8), size: 16)
+                  else if (isOccupied)
+                    const Icon(Icons.directions_car_filled_rounded, color: Color(0xFFF87171), size: 15)
+                  else if (isAvailable && isPendingHold)
+                    const Icon(Icons.hourglass_top_rounded, color: Color(0xFFFBBF24), size: 15)
+                  else if (isAvailable)
+                    const Icon(Icons.local_parking_rounded, color: Color(0xFF4ADE80), size: 15)
+                  else
+                    const Icon(Icons.not_interested_rounded, color: Color(0xFF94A3B8), size: 15),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                isSelected
+                    ? 'SELECTED'
+                    : isOccupied
+                        ? 'OCCUPIED'
+                        : isAvailable
+                            ? (isPendingHold
+                                ? 'QUEUE (${slot.pendingQueueCount})'
+                                : 'AVAILABLE')
+                            : 'UNSUPPORTED',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                  color: textColor,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (slot.supportedVehicleTypes.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  slot.supportedVehicleTypes.join(', '),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                    color: textColor.withValues(alpha: 0.8),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (isAngled) {
+      inner = Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.skewX(0.18),
+        child: inner,
+      );
+    }
+
+    Widget card = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: isAvailable ? onTap : null,
         borderRadius: BorderRadius.circular(8),
         splashColor: isAvailable ? Colors.white24 : Colors.transparent,
         child: Container(
-          height: 90,
+          height: isHorizontal ? 72 : 90,
           clipBehavior: Clip.antiAlias,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
             color: backgroundColor,
             borderRadius: BorderRadius.circular(8),
@@ -486,87 +772,23 @@ class _ParkingStallCard extends StatelessWidget {
               width: isSelected ? 2.5 : 1.5,
             ),
           ),
-          child: Row(
-            children: [
-              // Vehicle Stall Marker Lines
-              Container(
-                width: 3,
-                height: double.infinity,
-                decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFF38BDF8) : const Color(0xFFFBBF24).withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            slot.label,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 13,
-                              color: textColor,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (isSelected)
-                          const Icon(Icons.check_circle_rounded, color: Color(0xFF38BDF8), size: 16)
-                        else if (isOccupied)
-                          const Icon(Icons.directions_car_filled_rounded, color: Color(0xFFF87171), size: 15)
-                        else if (isAvailable)
-                          const Icon(Icons.local_parking_rounded, color: Color(0xFF4ADE80), size: 15)
-                        else
-                          const Icon(Icons.not_interested_rounded, color: Color(0xFF94A3B8), size: 15),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      isSelected
-                          ? 'SELECTED'
-                          : isOccupied
-                              ? 'OCCUPIED'
-                              : isAvailable
-                                  ? 'AVAILABLE'
-                                  : 'UNSUPPORTED',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.2,
-                        color: textColor,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (slot.supportedVehicleTypes.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        slot.supportedVehicleTypes.join(', '),
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          color: textColor.withValues(alpha: 0.8),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
+          child: inner,
         ),
       ),
     );
+
+    if (isAngled) {
+      card = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        child: Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.skewX(-0.18),
+          child: card,
+        ),
+      );
+    }
+
+    return card;
   }
 }
 

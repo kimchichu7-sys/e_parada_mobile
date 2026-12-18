@@ -612,6 +612,9 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                     VisualParkingGrid(
                       slots: _availability!.slots,
                       selectedSlot: _slot,
+                      layoutConfig: _availability!.layoutConfig,
+                      slotCountsByVehicleType:
+                          _availability!.slotCountsByVehicleType,
                       onSlotSelected: (slot) {
                         setState(() => _slot = slot);
                         _persistDraft();

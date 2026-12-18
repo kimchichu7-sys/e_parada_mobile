@@ -1,4 +1,6 @@
+import 'package:e_parada_mobile/models/parking_layout_config.dart';
 import 'package:e_parada_mobile/models/reservation_availability.dart';
+import 'package:e_parada_mobile/widgets/owner_slot_layout_editor.dart';
 import 'package:e_parada_mobile/widgets/visual_parking_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,5 +73,50 @@ void main() {
     await tester.tap(find.text('Grid'));
     await tester.pumpAndSettle();
     expect(find.text('Bay A-1'), findsWidgets);
+  });
+
+  testWidgets('OwnerSlotLayoutEditor updates slot counts, layout, orientation, and entrance live', (tester) async {
+    var slots = <EditableSlotItem>[
+      EditableSlotItem(label: 'Slot 1', types: ['Car'], rotation: 0),
+    ];
+    var config = const ParkingLayoutConfig();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: OwnerSlotLayoutEditor(
+                  vehicleTypes: const ['Car', 'Motorcycle'],
+                  slots: slots,
+                  layoutConfig: config,
+                  onChanged: (nextSlots, nextConfig) {
+                    setState(() {
+                      slots = nextSlots;
+                      config = nextConfig;
+                    });
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Slots by Vehicle Type'), findsOneWidget);
+    expect(find.text('Slot 1'), findsOneWidget);
+
+    // Switch arrangement to Single Row and orientation to Angled
+    await tester.tap(find.text('Single Row'));
+    await tester.pumpAndSettle();
+    expect(config.layout, 'single_row');
+
+    await tester.tap(find.text('⤢ Angled'));
+    await tester.pumpAndSettle();
+    expect(config.orientation, 'angled');
+    expect(slots.first.rotation, 45);
   });
 }

@@ -7,9 +7,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
 import '../models/owner_parking_space.dart';
+import '../models/parking_layout_config.dart';
 import '../services/api_client.dart';
 import '../services/owner_operations_service.dart';
 import '../utils/geotag_helper.dart';
+import '../widgets/owner_slot_layout_editor.dart';
 
 class OwnerSpaceFormScreen extends StatefulWidget {
   const OwnerSpaceFormScreen({super.key, this.space});
@@ -37,8 +39,8 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
   final _barangayController = TextEditingController();
 
   final Set<String> _vehicleTypes = <String>{};
-  final Map<String, int> _slotCountsByType = <String, int>{};
-  final List<List<String>> _slotVehicleTypes = <List<String>>[];
+  final List<EditableSlotItem> _slots = <EditableSlotItem>[];
+  ParkingLayoutConfig _layoutConfig = const ParkingLayoutConfig();
   final List<XFile> _images = <XFile>[];
   XFile? _barangayClearance;
   XFile? _taxDeclaration;
@@ -62,7 +64,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
 
     if (space == null) {
       _vehicleTypes.add('Car');
-      _slotVehicleTypes.add(<String>['Car']);
+      _slots.add(EditableSlotItem(label: 'Slot 1', types: ['Car'], rotation: 0));
       return;
     }
 
@@ -77,6 +79,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
       _location = LatLng(space.latitude!, space.longitude!);
     }
     _vehicleTypes.addAll(space.vehicleTypes);
+    _layoutConfig = space.layoutConfig;
     _open24Hours = space.isOpen24Hours;
     _openingTime = _parseTime(space.openingTime) ?? _openingTime;
     _closingTime = _parseTime(space.closingTime) ?? _closingTime;
@@ -89,12 +92,29 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
 
     if (space.slots.isNotEmpty) {
       for (final slot in space.slots) {
-        _slotVehicleTypes.add(List<String>.from(slot.supportedVehicleTypes));
+        final rot = (slot.layoutRotation == 0 ||
+                slot.layoutRotation == 45 ||
+                slot.layoutRotation == 90)
+            ? slot.layoutRotation
+            : _layoutConfig.defaultRotation;
+        _slots.add(
+          EditableSlotItem(
+            label: slot.label.isNotEmpty ? slot.label : 'Slot ${slot.number}',
+            types: List<String>.from(slot.supportedVehicleTypes),
+            rotation: rot,
+          ),
+        );
       }
     } else {
       final slotCount = space.totalSlots > 0 ? space.totalSlots : 1;
       for (var index = 0; index < slotCount; index++) {
-        _slotVehicleTypes.add(List<String>.from(_vehicleTypes));
+        _slots.add(
+          EditableSlotItem(
+            label: 'Slot ${index + 1}',
+            types: List<String>.from(_vehicleTypes),
+            rotation: _layoutConfig.defaultRotation,
+          ),
+        );
       }
     }
 
@@ -243,69 +263,19 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
 
   void _normaliseSlots() {
     final fallback = _vehicleTypes.first;
-    for (final slotTypes in _slotVehicleTypes) {
-      slotTypes.removeWhere((type) => !_vehicleTypes.contains(type));
-      if (slotTypes.isEmpty) slotTypes.add(fallback);
+    for (final slot in _slots) {
+      slot.types.removeWhere((type) => !_vehicleTypes.contains(type));
+      if (slot.types.isEmpty) slot.types.add(fallback);
     }
-  }
-
-  void _changeSlotCount(int delta) {
-    setState(() {
-      if (delta > 0 && _slotVehicleTypes.length < 100) {
-        _slotVehicleTypes.add(List<String>.from(_vehicleTypes));
-      } else if (delta < 0 && _slotVehicleTypes.length > 1) {
-        _slotVehicleTypes.removeLast();
-      }
-    });
-  }
-
-  void _toggleSlotVehicle(int slot, String type, bool selected) {
-    setState(() {
-      final supported = _slotVehicleTypes[slot];
-      if (selected) {
-        if (!supported.contains(type)) supported.add(type);
-      } else if (supported.length > 1) {
-        supported.remove(type);
-      }
-    });
-  }
-
-  void _applyToAllSlots(List<String> types) {
-    if (types.isEmpty) return;
-    setState(() {
-      for (final slotTypes in _slotVehicleTypes) {
-        slotTypes
-          ..clear()
-          ..addAll(types);
-      }
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Applied ${types.join(', ')} to all ${_slotVehicleTypes.length} slots'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  void _applyToSingleSlot(int slot, List<String> types) {
-    if (types.isEmpty) return;
-    setState(() {
-      _slotVehicleTypes[slot]
-        ..clear()
-        ..addAll(types);
-    });
-  }
-
-  void _setBulkSlotCount(int count) {
-    final target = count.clamp(1, 100);
-    setState(() {
-      while (_slotVehicleTypes.length < target) {
-        _slotVehicleTypes.add(List<String>.from(_vehicleTypes));
-      }
-      while (_slotVehicleTypes.length > target) {
-        _slotVehicleTypes.removeLast();
-      }
-    });
+    if (_slots.isEmpty) {
+      _slots.add(
+        EditableSlotItem(
+          label: 'Slot 1',
+          types: [fallback],
+          rotation: _layoutConfig.defaultRotation,
+        ),
+      );
+    }
   }
 
   Future<void> _save() async {
@@ -360,7 +330,10 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
         closingTime: _formatTime(_closingTime),
         overstayGraceMinutes: _graceMinutes,
         abandonedAfterHours: _abandonedHours,
-        slotVehicleTypes: _slotVehicleTypes,
+        slotVehicleTypes: _slots.map((s) => s.types).toList(growable: false),
+        layoutConfig: _layoutConfig,
+        slotRotations: _slots.map((s) => s.rotation).toList(growable: false),
+        slotLabels: _slots.map((s) => s.label).toList(growable: false),
         images: uploads,
         barangayClearance: _barangayClearance != null
             ? UploadFileData(
@@ -663,380 +636,37 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
                 ],
               ),
               _Section(
-                title: 'Slots',
+                title: 'Slots & Interactive Layout',
                 icon: Icons.grid_view_outlined,
-                trailing: _SlotStepper(
-                  count: _slotVehicleTypes.length,
-                  onDecrease: _slotVehicleTypes.length > 1
-                      ? () => _changeSlotCount(-1)
-                      : null,
-                  onIncrease: _slotVehicleTypes.length < 100
-                      ? () => _changeSlotCount(1)
-                      : null,
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${_slots.length} ${_slots.length == 1 ? 'Slot' : 'Slots'}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: theme.colorScheme.onPrimaryContainer,
+                    ),
+                  ),
                 ),
                 children: [
-                  Text(
-                    'Set which registered vehicle types fit in each slot.',
-                    style: theme.textTheme.bodyMedium,
+                  OwnerSlotLayoutEditor(
+                    vehicleTypes: _vehicleTypes.toList(growable: false),
+                    slots: _slots,
+                    layoutConfig: _layoutConfig,
+                    onChanged: (nextSlots, nextConfig) {
+                      setState(() {
+                        _slots
+                          ..clear()
+                          ..addAll(nextSlots);
+                        _layoutConfig = nextConfig;
+                      });
+                    },
                   ),
-                  const SizedBox(height: 10),
-                  // Quick Slot Count Multipliers
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.add, size: 14),
-                        label: const Text('+5 Slots'),
-                        onPressed: () => _setBulkSlotCount(_slotVehicleTypes.length + 5),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.add, size: 14),
-                        label: const Text('+10 Slots'),
-                        onPressed: () => _setBulkSlotCount(_slotVehicleTypes.length + 10),
-                      ),
-                      ActionChip(
-                        label: const Text('Set: 10'),
-                        onPressed: () => _setBulkSlotCount(10),
-                      ),
-                      ActionChip(
-                        label: const Text('Set: 20'),
-                        onPressed: () => _setBulkSlotCount(20),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Batch Slot Controls Card
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.brightness == Brightness.dark
-                          ? const Color(0xFF1E293B)
-                          : const Color(0xFFF0F9FF),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: theme.brightness == Brightness.dark
-                            ? const Color(0xFF38BDF8).withValues(alpha: 0.3)
-                            : const Color(0xFFBAE6FD),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.select_all_rounded, size: 18, color: theme.colorScheme.primary),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Batch Controls (${_slotVehicleTypes.length} Slots)',
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                                ),
-                              ],
-                            ),
-                            TextButton.icon(
-                              onPressed: () => _applyToAllSlots(_vehicleTypes.toList()),
-                              icon: const Icon(Icons.done_all_rounded, size: 15),
-                              label: const Text('All Allowed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'One-click assign vehicle permissions across all ${_slotVehicleTypes.length} slots:',
-                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            FilledButton.tonal(
-                              onPressed: () => _applyToAllSlots(_vehicleTypes.toList()),
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              child: const Text('All Types', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                            ),
-                            ..._vehicleTypes.map((type) => ActionChip(
-                              label: Text('All = $type', style: const TextStyle(fontSize: 12)),
-                              onPressed: () => _applyToAllSlots([type]),
-                            )),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // Per-Vehicle-Type Slot Allocation (Motor vs Car vs Van/Truck)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.brightness == Brightness.dark
-                          ? const Color(0xFF0F172A)
-                          : const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.directions_car_filled_outlined,
-                                size: 18, color: theme.colorScheme.primary),
-                            const SizedBox(width: 6),
-                            const Expanded(
-                              child: Text(
-                                'Slot Count by Vehicle Type',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                            FilledButton.tonalIcon(
-                              onPressed: () {
-                                final built = <List<String>>[];
-                                for (final type in _vehicleTypes) {
-                                  final count = (_slotCountsByType[type] ?? 1)
-                                      .clamp(0, 50);
-                                  for (var c = 0; c < count; c++) {
-                                    built.add(<String>[type]);
-                                  }
-                                }
-                                if (built.isEmpty && _vehicleTypes.isNotEmpty) {
-                                  built.add(<String>[_vehicleTypes.first]);
-                                }
-                                setState(() {
-                                  _slotVehicleTypes
-                                    ..clear()
-                                    ..addAll(built);
-                                });
-                              },
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-                              label: const Text(
-                                'Apply Counts',
-                                style: TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Set dedicated slot counts for each vehicle type (e.g., Motorcycle vs Car vs Pickup/Van):',
-                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
-                        ..._vehicleTypes.map((type) {
-                          final currentCount = _slotCountsByType[type] ??
-                              _slotVehicleTypes
-                                  .where((s) => s.length == 1 && s.first == type)
-                                  .length;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    type,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                IconButton.outlined(
-                                  visualDensity: VisualDensity.compact,
-                                  iconSize: 16,
-                                  onPressed: currentCount > 0
-                                      ? () => setState(() =>
-                                          _slotCountsByType[type] = currentCount - 1)
-                                      : null,
-                                  icon: const Icon(Icons.remove),
-                                ),
-                                SizedBox(
-                                  width: 34,
-                                  child: Text(
-                                    '$currentCount',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                IconButton.outlined(
-                                  visualDensity: VisualDensity.compact,
-                                  iconSize: 16,
-                                  onPressed: currentCount < 50
-                                      ? () => setState(() =>
-                                          _slotCountsByType[type] = currentCount + 1)
-                                      : null,
-                                  icon: const Icon(Icons.add),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // Interactive Parking Slot Layout (Tap a bay to switch its vehicle type)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFF38BDF8)),
-                            SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Interactive Parking Slot Layout (Tap a bay to cycle type)',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: List.generate(_slotVehicleTypes.length, (i) {
-                            final currentList = _slotVehicleTypes[i];
-                            final labelType = currentList.length > 1
-                                ? 'Multi (${currentList.length})'
-                                : (currentList.isNotEmpty ? currentList.first : 'Any');
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () {
-                                final ordered = _vehicleTypes.toList(growable: false);
-                                if (ordered.isEmpty) return;
-                                final currentPrimary =
-                                    currentList.isNotEmpty ? currentList.first : '';
-                                final nextIdx =
-                                    (ordered.indexOf(currentPrimary) + 1) % ordered.length;
-                                _applyToSingleSlot(i, [ordered[nextIdx]]);
-                              },
-                              child: Container(
-                                width: 92,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF0F172A),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: const Color(0xFF38BDF8),
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      'Slot ${i + 1}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      labelType,
-                                      style: const TextStyle(
-                                        color: Color(0xFF94A3B8),
-                                        fontSize: 11,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ...List.generate(_slotVehicleTypes.length, (index) {
-                    final supported = _slotVehicleTypes[index];
-                    return ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: const EdgeInsets.only(bottom: 12),
-                      title: Row(
-                        children: [
-                          Text(
-                            'Slot ${index + 1}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: () => _applyToSingleSlot(index, _vehicleTypes.toList()),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            child: const Text('Select All', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                      subtitle: Text(supported.join(', ')),
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _vehicleTypes
-                                .map((type) {
-                                  return FilterChip(
-                                    label: Text(type),
-                                    selected: supported.contains(type),
-                                    onSelected: (selected) =>
-                                        _toggleSlotVehicle(
-                                          index,
-                                          type,
-                                          selected,
-                                        ),
-                                  );
-                                })
-                                .toList(growable: false),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
                 ],
               ),
               _Section(
@@ -1394,47 +1024,6 @@ class _Section extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _SlotStepper extends StatelessWidget {
-  const _SlotStepper({
-    required this.count,
-    required this.onDecrease,
-    required this.onIncrease,
-  });
-
-  final int count;
-  final VoidCallback? onDecrease;
-  final VoidCallback? onIncrease;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: onDecrease,
-          tooltip: 'Remove last slot',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.remove_circle_outline),
-        ),
-        SizedBox(
-          width: 32,
-          child: Text(
-            '$count',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-        ),
-        IconButton(
-          onPressed: onIncrease,
-          tooltip: 'Add slot',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.add_circle_outline),
-        ),
-      ],
     );
   }
 }

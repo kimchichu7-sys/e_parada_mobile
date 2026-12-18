@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../models/checkpoint_transaction.dart';
 import '../models/owner_parking_space.dart';
 import '../models/owner_reservation.dart';
+import '../models/parking_layout_config.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'notification_service.dart';
@@ -91,6 +93,9 @@ class OwnerOperationsService {
     required int overstayGraceMinutes,
     required int abandonedAfterHours,
     required List<List<String>> slotVehicleTypes,
+    ParkingLayoutConfig? layoutConfig,
+    List<double>? slotRotations,
+    List<String>? slotLabels,
     required List<UploadFileData> images,
     UploadFileData? barangayClearance,
     UploadFileData? taxDeclaration,
@@ -112,6 +117,7 @@ class OwnerOperationsService {
       'overstay_grace_minutes': overstayGraceMinutes.toString(),
       'abandoned_after_hours': abandonedAfterHours.toString(),
       'total_slots': slotVehicleTypes.length.toString(),
+      if (layoutConfig != null) 'layout_config': jsonEncode(layoutConfig.toJson()),
       'is_available': isAvailable ? '1' : '0',
       if (!isAvailable && unavailabilityReason != null && unavailabilityReason.trim().isNotEmpty)
         'unavailability_reason': unavailabilityReason.trim(),
@@ -124,6 +130,12 @@ class OwnerOperationsService {
       for (var type = 0; type < slotVehicleTypes[slot].length; type++) {
         fields['slot_vehicle_types[$slot][$type]'] =
             slotVehicleTypes[slot][type];
+      }
+      if (slotRotations != null && slot < slotRotations.length) {
+        fields['slot_rotations[$slot]'] = slotRotations[slot].toInt().toString();
+      }
+      if (slotLabels != null && slot < slotLabels.length && slotLabels[slot].trim().isNotEmpty) {
+        fields['slot_labels[$slot]'] = slotLabels[slot].trim();
       }
     }
 

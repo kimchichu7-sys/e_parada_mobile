@@ -1,4 +1,5 @@
 import '../config/api_config.dart';
+import 'parking_layout_config.dart';
 
 class OwnerParkingSlot {
   const OwnerParkingSlot({
@@ -7,6 +8,7 @@ class OwnerParkingSlot {
     required this.label,
     required this.supportedVehicleTypes,
     required this.isActive,
+    this.layoutRotation = 0,
   });
 
   final int id;
@@ -14,8 +16,13 @@ class OwnerParkingSlot {
   final String label;
   final List<String> supportedVehicleTypes;
   final bool isActive;
+  final double layoutRotation;
 
   factory OwnerParkingSlot.fromJson(Map<String, dynamic> json) {
+    final rotRaw = json['layout_rotation'];
+    final rot = rotRaw is num
+        ? rotRaw.toDouble()
+        : (double.tryParse(rotRaw?.toString() ?? '') ?? 0);
     return OwnerParkingSlot(
       id: OwnerParkingSpace.integer(json['id']),
       number: OwnerParkingSpace.integer(json['slot_number']),
@@ -24,6 +31,7 @@ class OwnerParkingSlot {
         json['supported_vehicle_types'],
       ),
       isActive: json['is_active'] == true,
+      layoutRotation: rot,
     );
   }
 }
@@ -52,6 +60,8 @@ class OwnerParkingSpace {
     this.overstayGraceMinutes = 30,
     this.abandonedAfterHours = 24,
     this.totalSlots = 0,
+    this.layoutConfig = const ParkingLayoutConfig(),
+    this.slotCountsByVehicleType = const {},
     this.hourlyRate,
     this.vehicleHourlyRates = const {},
     this.slots = const [],
@@ -85,6 +95,8 @@ class OwnerParkingSpace {
   final int overstayGraceMinutes;
   final int abandonedAfterHours;
   final int totalSlots;
+  final ParkingLayoutConfig layoutConfig;
+  final Map<String, int> slotCountsByVehicleType;
   final double? hourlyRate;
   final Map<String, double> vehicleHourlyRates;
   final List<OwnerParkingSlot> slots;
@@ -121,6 +133,8 @@ class OwnerParkingSpace {
       overstayGraceMinutes: _integer(json['overstay_grace_minutes'], 30),
       abandonedAfterHours: _integer(json['abandoned_after_hours'], 24),
       totalSlots: _integer(json['total_slots']),
+      layoutConfig: ParkingLayoutConfig.fromJson(json['layout_config']),
+      slotCountsByVehicleType: _intMap(json['slot_counts_by_vehicle_type']),
       hourlyRate: _decimal(json['hourly_rate']),
       vehicleHourlyRates: _rates(json['vehicle_hourly_rates']),
       slots: _maps(
@@ -167,6 +181,13 @@ class OwnerParkingSpace {
     if (value is! Map) return const {};
     return value.map(
       (key, rate) => MapEntry(key.toString(), _decimal(rate) ?? 0),
+    );
+  }
+
+  static Map<String, int> _intMap(dynamic value) {
+    if (value is! Map) return const {};
+    return value.map(
+      (key, count) => MapEntry(key.toString(), _integer(count)),
     );
   }
 }
