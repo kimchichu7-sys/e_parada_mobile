@@ -10,6 +10,8 @@ import '../widgets/email_verification_dialog.dart';
 import '../widgets/paymongo_settings_dialog.dart';
 import '../widgets/terms_and_conditions_dialog.dart';
 import 'incident_report_screen.dart';
+import 'incident_reports_list_screen.dart';
+import 'my_activity_log_screen.dart';
 import 'support_screen.dart';
 import 'welcome_screen.dart';
 
@@ -295,6 +297,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => PaymongoSettingsDialog.show(context),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.history_rounded),
+                    title: Text(
+                      'My Activity & Audit Trail',
+                      style: TextStyle(
+                        color: tileTitleColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'View your chronological history of bookings, payments, and gate scans',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const MyActivityLogScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.assignment_turned_in_outlined),
+                    title: Text(
+                      user.isParkingOwner
+                          ? 'Space Damage & Incident Reports'
+                          : 'My Incident & Damage Reports',
+                      style: TextStyle(
+                        color: tileTitleColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: Text(
+                      user.isParkingOwner
+                          ? 'Review damage reports for your spaces and issue official owner reports'
+                          : 'Track your submitted reports and view owner-issued damage reports',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => IncidentReportsListScreen(
+                          isOwnerView: user.isParkingOwner,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),

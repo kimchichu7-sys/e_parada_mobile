@@ -309,7 +309,7 @@ Future<PaymentSelection?> showBillingPaymentDialog(
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Hand PHP ${payableAmount.toStringAsFixed(2)} cash directly to the space attendant or owner upon departure.',
+                                  'Hand PHP ${payableAmount.toStringAsFixed(2)} cash directly to the parking space provider or attendant upon departure. The provider must confirm receipt in their app before your payment is marked paid.',
                                   style: TextStyle(
                                     fontSize: 14,
                                     color: colors.onSurfaceVariant,
@@ -467,7 +467,7 @@ Future<PaymentSelection?> showBillingPaymentDialog(
               icon: const Icon(Icons.check_circle_outline, size: 18),
               label: Text(
                 method == 'cash'
-                    ? 'Confirm Cash Payment'
+                    ? 'Submit Cash Payment'
                     : (gcashRef != null
                         ? 'Confirm Settlement (₱${payableAmount.toStringAsFixed(2)})'
                         : 'Submit Payment Details'),

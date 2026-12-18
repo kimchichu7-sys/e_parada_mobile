@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../models/admin_models.dart';
 import '../services/admin_operations_service.dart';
+import 'admin_settings_screen.dart';
 
 class AdminOperationsScreen extends StatefulWidget {
   const AdminOperationsScreen({super.key});
@@ -86,6 +87,18 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
           centerTitle: false,
           iconTheme: IconThemeData(color: appBarFg),
           actionsIconTheme: IconThemeData(color: appBarFg),
+          actions: [
+            IconButton(
+              tooltip: 'Platform Policy Settings',
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AdminSettingsScreen(),
+                ),
+              ),
+            ),
+          ],
           title: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -123,7 +136,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
               fontWeight: FontWeight.w600,
             ),
             tabs: const [
-              Tab(icon: Icon(Icons.support_agent_outlined), text: 'Support'),
+              Tab(icon: Icon(Icons.report_problem_outlined), text: 'Reports'),
               Tab(icon: Icon(Icons.qr_code_scanner_outlined), text: 'QR logs'),
               Tab(icon: Icon(Icons.history_outlined), text: 'Audit'),
             ],
@@ -196,7 +209,10 @@ class _SupportList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (requests.isEmpty) {
-      return _Message(text: 'No support requests found.', onRetry: onRefresh);
+      return _Message(
+        text: 'No incident reports or support requests found.',
+        onRetry: onRefresh,
+      );
     }
     return RefreshIndicator(
       onRefresh: onRefresh,

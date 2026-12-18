@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:math';
+
+import '../services/api_client.dart';
+import '../services/auth_service.dart';
 
 class IncidentReportScreen extends StatefulWidget {
   const IncidentReportScreen({
@@ -69,21 +71,45 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     }
   }
 
-  String _generateIncidentId() {
-    final random = Random();
-    final num = List.generate(8, (_) => random.nextInt(10)).join();
-    return 'INC-$num';
-  }
-
   Future<void> _submitReport() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _submitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    String incidentId;
+    try {
+      final token = await AuthService.requireToken();
+      final response = await ApiClient.postJson(
+        'support-requests',
+        headers: AuthService.bearerHeaders(token),
+        body: {
+          'category': 'incident_report',
+          'subject': _category,
+          'severity': _severity,
+          'parking_space': _spaceController.text.trim(),
+          'reservation_reference': _referenceController.text.trim(),
+          'plate_number': _plateController.text.trim(),
+          'message': _descriptionController.text.trim(),
+        },
+      );
+      ApiClient.requireStatus(response, const {200, 201});
+      final decoded = ApiClient.decodeObject(response);
+      incidentId = decoded['tracking_id']?.toString().trim().isNotEmpty == true
+          ? decoded['tracking_id'].toString()
+          : 'INC-${decoded['support_request']?['id'] ?? 'SUBMITTED'}';
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to submit incident report: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     if (!mounted) return;
     setState(() => _submitting = false);
-
-    final incidentId = _generateIncidentId();
 
     await showDialog<void>(
       context: context,

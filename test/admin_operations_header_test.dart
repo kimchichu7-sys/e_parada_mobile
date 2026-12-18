@@ -24,10 +24,10 @@ void main() {
     expect(headerIcon.color, AppPalette.aliceBlue);
 
     // Verify all 3 Tab labels and their icons
-    expect(find.text('Support'), findsOneWidget);
+    expect(find.text('Reports'), findsOneWidget);
     expect(find.text('QR logs'), findsOneWidget);
     expect(find.text('Audit'), findsOneWidget);
-    expect(find.byIcon(Icons.support_agent_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.report_problem_outlined), findsOneWidget);
     expect(find.byIcon(Icons.qr_code_scanner_outlined), findsOneWidget);
     expect(find.byIcon(Icons.history_outlined), findsOneWidget);
   });

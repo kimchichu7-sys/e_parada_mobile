@@ -79,7 +79,7 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
                 ButtonSegment(
                   value: ParkingGridLayout.floorPlan,
                   icon: Icon(Icons.layers_outlined, size: 16),
-                  label: Text('Floor Plan', style: TextStyle(fontSize: 14)),
+                  label: Text('Interactive Map', style: TextStyle(fontSize: 13)),
                 ),
                 ButtonSegment(
                   value: ParkingGridLayout.compactGrid,
@@ -160,21 +160,39 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: colors.primary.withValues(alpha: 0.1),
+              color: widget.selectedSlot!.isPendingHold
+                  ? const Color(0xFFD97706).withValues(alpha: 0.12)
+                  : colors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+              border: Border.all(
+                color: widget.selectedSlot!.isPendingHold
+                    ? const Color(0xFFD97706).withValues(alpha: 0.5)
+                    : colors.primary.withValues(alpha: 0.3),
+              ),
             ),
             child: Row(
               children: [
-                Icon(Icons.check_circle_rounded, color: colors.primary, size: 20),
+                Icon(
+                  widget.selectedSlot!.isPendingHold
+                      ? Icons.hourglass_top_rounded
+                      : Icons.check_circle_rounded,
+                  color: widget.selectedSlot!.isPendingHold
+                      ? const Color(0xFFD97706)
+                      : colors.primary,
+                  size: 20,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Selected: ${widget.selectedSlot!.label} (Ready to reserve)',
+                    widget.selectedSlot!.isPendingHold
+                        ? 'Selected: ${widget.selectedSlot!.label} (Held — Queue #${widget.selectedSlot!.pendingQueueCount + 1}; no payment until promoted)'
+                        : 'Selected: ${widget.selectedSlot!.label} (Ready to reserve)',
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
-                      color: colors.primary,
-                      fontSize: 14,
+                      color: widget.selectedSlot!.isPendingHold
+                          ? const Color(0xFFB45309)
+                          : colors.primary,
+                      fontSize: 13.5,
                     ),
                   ),
                 ),
@@ -209,6 +227,11 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
           color: const Color(0xFF16A34A),
           label: 'Available',
           icon: Icons.check_circle_outline,
+        ),
+        _LegendItem(
+          color: const Color(0xFFD97706),
+          label: 'In Queue',
+          icon: Icons.hourglass_top_rounded,
         ),
         _LegendItem(
           color: const Color(0xFFDC2626),

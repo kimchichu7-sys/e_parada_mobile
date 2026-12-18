@@ -4,8 +4,10 @@ import 'package:image_picker/image_picker.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
 import '../services/vehicle_service.dart';
+import '../utils/photo_quality_checker.dart';
 import '../utils/registration_validation.dart';
 import '../widgets/email_verification_dialog.dart';
+import '../widgets/photo_quality_banner.dart';
 import '../widgets/terms_and_conditions_dialog.dart';
 import '../widgets/vehicle_catalog_fields.dart';
 import 'main_navigation_screen.dart';
@@ -27,6 +29,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _plateController = TextEditingController();
   final _registeredOwnerController = TextEditingController();
 
+  final _nameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _confirmationFocus = FocusNode();
+  final _plateFocus = FocusNode();
+
+  final _nameKey = GlobalKey();
+  final _emailKey = GlobalKey();
+  final _passwordKey = GlobalKey();
+  final _confirmationKey = GlobalKey();
+  final _plateKey = GlobalKey();
+
+  bool _submittedOnce = false;
+
   String _userSubtype = 'owner_driver';
   String _vehicleType = 'Car';
   String _vehicleMake = '';
@@ -36,6 +52,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   XFile? _identityBack;
   XFile? _vehicleFront;
   XFile? _vehicleBack;
+  PhotoQualityResult? _vehicleFrontQuality;
+  PhotoQualityResult? _vehicleBackQuality;
   XFile? _orPhoto;
   XFile? _crPhoto;
   bool _consent = false;
@@ -55,7 +73,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool get _requiresOrCr => _requiresVehicle;
 
-  Future<void> _pickImage(ValueSetter<XFile> onPicked) async {
+  Future<void> _pickImage(
+    ValueSetter<XFile> onPicked, {
+    ValueSetter<PhotoQualityResult?>? onQualityChecked,
+  }) async {
     final image = await _picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 75,
@@ -67,6 +88,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
         onPicked(image);
         _errorMessage = null;
       });
+      if (onQualityChecked != null) {
+        final bytes = await image.readAsBytes();
+        final quality = await PhotoQualityChecker.analyzeBytes(bytes);
+        if (mounted) {
+          setState(() => onQualityChecked(quality));
+        }
+      }
     }
   }
 
@@ -78,8 +106,77 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  void _focusInvalidField(GlobalKey key, FocusNode focusNode, String message) {
+    setState(() => _errorMessage = message);
+    final ctx = key.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        alignment: 0.25,
+      );
+    }
+    focusNode.requestFocus();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   Future<void> _register() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_submittedOnce) {
+      setState(() => _submittedOnce = true);
+    }
+
+    if (!_formKey.currentState!.validate()) {
+      final nameErr = RegistrationValidation.name(_nameController.text);
+      if (nameErr != null) {
+        _focusInvalidField(_nameKey, _nameFocus, nameErr);
+        return;
+      }
+      final emailErr = RegistrationValidation.email(_emailController.text);
+      if (emailErr != null) {
+        _focusInvalidField(_emailKey, _emailFocus, emailErr);
+        return;
+      }
+      if (_passwordController.text.length < 8) {
+        _focusInvalidField(
+          _passwordKey,
+          _passwordFocus,
+          'Password must use at least 8 characters.',
+        );
+        return;
+      }
+      if (_confirmationController.text != _passwordController.text) {
+        _focusInvalidField(
+          _confirmationKey,
+          _confirmationFocus,
+          'Passwords do not match.',
+        );
+        return;
+      }
+      if (_requiresVehicle) {
+        final plateErr = RegistrationValidation.plate(
+          _plateController.text,
+          _vehicleType,
+        );
+        if (plateErr != null) {
+          _focusInvalidField(_plateKey, _plateFocus, plateErr);
+          return;
+        }
+      }
+      setState(
+        () => _errorMessage =
+            'Please check the highlighted red fields before continuing.',
+      );
+      return;
+    }
 
     if (_requiresVehicle) {
       _plateController.text = RegistrationValidation.normalizePlate(
@@ -190,6 +287,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _confirmationController.dispose();
     _plateController.dispose();
     _registeredOwnerController.dispose();
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
+    _confirmationFocus.dispose();
+    _plateFocus.dispose();
     super.dispose();
   }
 
@@ -205,6 +307,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             constraints: const BoxConstraints(maxWidth: 680),
             child: Form(
               key: _formKey,
+              autovalidateMode: _submittedOnce
+                  ? AutovalidateMode.onUserInteraction
+                  : AutovalidateMode.disabled,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
@@ -259,7 +364,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                key: _nameKey,
                 controller: _nameController,
+                focusNode: _nameFocus,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Full name',
@@ -269,7 +376,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 14),
               TextFormField(
+                key: _emailKey,
                 controller: _emailController,
+                focusNode: _emailFocus,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
@@ -280,6 +389,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 14),
               _passwordField(
+                fieldKey: _passwordKey,
+                focusNode: _passwordFocus,
                 controller: _passwordController,
                 label: 'Password',
                 visible: _showPassword,
@@ -290,6 +401,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 14),
               _passwordField(
+                fieldKey: _confirmationKey,
+                focusNode: _confirmationFocus,
                 controller: _confirmationController,
                 label: 'Confirm password',
                 visible: _showConfirmation,
@@ -397,6 +510,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  key: _plateKey,
+                  focusNode: _plateFocus,
                   controller: _plateController,
                   textCapitalization: TextCapitalization.characters,
                   textInputAction: TextInputAction.next,
@@ -478,7 +593,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     hint: 'Front view (plate if applicable)',
                     image: _vehicleFront,
                     icon: Icons.directions_car_filled_outlined,
-                    onTap: () => _pickImage((file) => _vehicleFront = file),
+                    onTap: () => _pickImage(
+                      (file) => _vehicleFront = file,
+                      onQualityChecked: (q) => _vehicleFrontQuality = q,
+                    ),
                   ),
                   second: _uploadCard(
                     context,
@@ -486,9 +604,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     hint: 'Rear view with plate visible',
                     image: _vehicleBack,
                     icon: Icons.local_parking_outlined,
-                    onTap: () => _pickImage((file) => _vehicleBack = file),
+                    onTap: () => _pickImage(
+                      (file) => _vehicleBack = file,
+                      onQualityChecked: (q) => _vehicleBackQuality = q,
+                    ),
                   ),
                 ),
+                if (_vehicleFrontQuality != null) ...[
+                  const SizedBox(height: 8),
+                  PhotoQualityBanner(
+                    label: 'Front photo',
+                    result: _vehicleFrontQuality!,
+                  ),
+                ],
+                if (_vehicleBackQuality != null) ...[
+                  const SizedBox(height: 8),
+                  PhotoQualityBanner(
+                    label: 'Rear photo',
+                    result: _vehicleBackQuality!,
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Card(
                   color: colors.secondaryContainer,
@@ -696,6 +831,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _passwordField({
+    GlobalKey? fieldKey,
+    FocusNode? focusNode,
     required TextEditingController controller,
     required String label,
     required bool visible,
@@ -703,6 +840,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     required String? Function(String?) validator,
   }) {
     return TextFormField(
+      key: fieldKey,
+      focusNode: focusNode,
       controller: controller,
       obscureText: !visible,
       textInputAction: TextInputAction.next,

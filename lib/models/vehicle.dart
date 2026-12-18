@@ -19,6 +19,9 @@ class Vehicle {
   final double? length;
   final double? width;
   final double? height;
+  final bool isShared;
+  final String? ownerName;
+  final List<Map<String, dynamic>> coDrivers;
 
   const Vehicle({
     required this.id,
@@ -41,6 +44,9 @@ class Vehicle {
     this.length,
     this.width,
     this.height,
+    this.isShared = false,
+    this.ownerName,
+    this.coDrivers = const [],
   });
 
   bool get isApproved => verificationStatus == 'approved';
@@ -88,6 +94,12 @@ class Vehicle {
       length: (json['length'] as num?)?.toDouble() ?? (json['length_m'] as num?)?.toDouble(),
       width: (json['width'] as num?)?.toDouble() ?? (json['width_m'] as num?)?.toDouble(),
       height: (json['height'] as num?)?.toDouble() ?? (json['height_m'] as num?)?.toDouble(),
+      isShared: json['is_shared'] == true,
+      ownerName: json['owner_name']?.toString(),
+      coDrivers: (json['co_drivers'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false),
     );
   }
 }

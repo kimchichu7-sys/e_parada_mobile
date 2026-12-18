@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import '../models/vehicle.dart';
 import '../services/api_client.dart';
 import '../services/vehicle_service.dart';
+import '../utils/photo_quality_checker.dart';
 import '../utils/registration_validation.dart';
+import '../widgets/photo_quality_banner.dart';
 import '../widgets/vehicle_catalog_fields.dart';
 
 class VehicleGarageScreen extends StatefulWidget {
@@ -105,6 +107,110 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
     }
   }
 
+  Future<void> _shareWithCoDriver(Vehicle vehicle) async {
+    final emailController = TextEditingController();
+    final email = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Share ${vehicle.plateNumber}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Authorize a registered E-Parada driver (e.g., family member) to book parking slots using this verified vehicle.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Co-Driver Email',
+                hintText: 'family.member@email.com',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, emailController.text.trim()),
+            child: const Text('Authorize'),
+          ),
+        ],
+      ),
+    );
+    emailController.dispose();
+
+    if (email == null || email.isEmpty) return;
+
+    try {
+      final message = await VehicleService.addCoDriver(
+        vehicleId: vehicle.id,
+        email: email,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      await _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _removeCoDriver(
+    Vehicle vehicle,
+    int coDriverId,
+    String coDriverName,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revoke co-driver access?'),
+        content: Text(
+          'Remove $coDriverName from booking with ${vehicle.plateNumber}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Revoke'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final message = await VehicleService.removeCoDriver(
+        vehicleId: vehicle.id,
+        coDriverId: coDriverId,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      await _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -121,6 +227,12 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
           }
 
           final data = snapshot.data!;
+          final ownedVehicles = data.result.vehicles
+              .where((v) => !v.isShared)
+              .toList(growable: false);
+          final sharedVehicles = data.result.vehicles
+              .where((v) => v.isShared)
+              .toList(growable: false);
 
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -128,14 +240,14 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
               padding: const EdgeInsets.all(20),
               children: [
                 Text(
-                  '${data.result.vehicles.length} of ${data.result.maximum} vehicles registered',
+                  '${ownedVehicles.length} of ${data.result.maximum} vehicles registered',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Approved and pending vehicles are locked. If a vehicle is rejected, you can edit and resubmit it or remove it to free a slot.',
+                  'Approved and pending vehicles are locked. You can book different approved vehicles concurrently or share an approved vehicle with a family co-driver.',
                 ),
                 const SizedBox(height: 18),
                 if (!data.result.accountVerified) ...[
@@ -173,7 +285,7 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
                     ),
                   ),
                 ],
-                if (data.result.vehicles.isEmpty)
+                if (ownedVehicles.isEmpty)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
@@ -184,7 +296,7 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
                       ),
                     ),
                   ),
-                ...data.result.vehicles.map(
+                ...ownedVehicles.map(
                   (vehicle) => _VehicleCard(
                     vehicle: vehicle,
                     photoHeaders: data.photoHeaders,
@@ -202,6 +314,12 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
                     onDelete: vehicle.isRejected
                         ? () => _deleteVehicle(vehicle)
                         : null,
+                    onShareCoDriver: vehicle.isApproved
+                        ? () => _shareWithCoDriver(vehicle)
+                        : null,
+                    onRemoveCoDriver: vehicle.isApproved
+                        ? (id, name) => _removeCoDriver(vehicle, id, name)
+                        : null,
                   ),
                 ),
                 if (data.result.canAddVehicle && data.result.remaining > 0) ...[
@@ -211,6 +329,26 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
                     icon: const Icon(Icons.add_rounded),
                     label: Text(
                       'Add vehicle (${data.result.remaining} remaining)',
+                    ),
+                  ),
+                ],
+                if (sharedVehicles.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Text(
+                    'Shared With Me (${sharedVehicles.length})',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Approved family or co-driver vehicles authorized for booking under your account.',
+                  ),
+                  const SizedBox(height: 12),
+                  ...sharedVehicles.map(
+                    (vehicle) => _VehicleCard(
+                      vehicle: vehicle,
+                      photoHeaders: data.photoHeaders,
                     ),
                   ),
                 ],
@@ -294,6 +432,8 @@ class _VehicleCard extends StatelessWidget {
     this.onUploadDocuments,
     this.onEdit,
     this.onDelete,
+    this.onShareCoDriver,
+    this.onRemoveCoDriver,
   });
 
   final Vehicle vehicle;
@@ -301,6 +441,8 @@ class _VehicleCard extends StatelessWidget {
   final VoidCallback? onUploadDocuments;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final VoidCallback? onShareCoDriver;
+  final void Function(int coDriverId, String name)? onRemoveCoDriver;
 
   @override
   Widget build(BuildContext context) {
@@ -433,8 +575,113 @@ class _VehicleCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                if ((vehicle.orPhotoUrl == null || vehicle.orPhotoUrl!.isEmpty) ||
-                    (vehicle.crPhotoUrl == null || vehicle.crPhotoUrl!.isEmpty)) ...[
+                if (vehicle.isShared) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: Colors.blue.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.people_outline_rounded,
+                          size: 18,
+                          color: Colors.blue.shade700,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Shared by ${vehicle.ownerName ?? 'Primary Owner'} — Ready to book under your account.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.blue.shade800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (!vehicle.isShared && onShareCoDriver != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Authorized Co-Drivers',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: onShareCoDriver,
+                              icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
+                              label: const Text('Share'),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (vehicle.coDrivers.isEmpty)
+                          Text(
+                            'No co-drivers added yet. Share with family members so they can book with this vehicle.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: vehicle.coDrivers.map((co) {
+                              final coId = (co['id'] as num?)?.toInt() ?? 0;
+                              final coName = co['name']?.toString() ??
+                                  co['email']?.toString() ??
+                                  'Co-Driver';
+                              return InputChip(
+                                avatar: const Icon(Icons.person_outline, size: 15),
+                                label: Text(
+                                  coName,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                onDeleted: onRemoveCoDriver == null || coId <= 0
+                                    ? null
+                                    : () => onRemoveCoDriver!(coId, coName),
+                                visualDensity: VisualDensity.compact,
+                              );
+                            }).toList(),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (!vehicle.isShared &&
+                    ((vehicle.orPhotoUrl == null || vehicle.orPhotoUrl!.isEmpty) ||
+                        (vehicle.crPhotoUrl == null || vehicle.crPhotoUrl!.isEmpty))) ...[
                   const SizedBox(height: 8),
                   Text(
                     'Missing LTO OR / CR document. Upload below so admins can verify it.',
@@ -598,6 +845,8 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
   String? _initialColor;
   XFile? _frontPhoto;
   XFile? _backPhoto;
+  PhotoQualityResult? _frontQuality;
+  PhotoQualityResult? _backQuality;
   XFile? _orPhoto;
   XFile? _crPhoto;
   XFile? _authLetter;
@@ -678,6 +927,16 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
 
     try {
       final bytes = await photo.readAsBytes();
+      final quality = await PhotoQualityChecker.analyzeBytes(bytes);
+      if (mounted) {
+        setState(() {
+          if (side == 'back') {
+            _backQuality = quality;
+          } else {
+            _frontQuality = quality;
+          }
+        });
+      }
       final detected = await VehicleService.scanPlateFromPhoto(
         photo: UploadFileData(bytes: bytes, filename: photo.name),
         vehicleType: selectedType,
@@ -1060,6 +1319,14 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
                 ),
               ],
             ),
+            if (_frontQuality != null) ...[
+              const SizedBox(height: 8),
+              PhotoQualityBanner(label: 'Front photo', result: _frontQuality!),
+            ],
+            if (_backQuality != null) ...[
+              const SizedBox(height: 8),
+              PhotoQualityBanner(label: 'Rear photo', result: _backQuality!),
+            ],
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(

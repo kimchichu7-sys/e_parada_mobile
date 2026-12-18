@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/reservation_availability.dart';
 import '../models/vehicle.dart';
 import '../services/api_client.dart';
+import '../services/booking_draft_service.dart';
 import '../services/reservation_service.dart';
 import '../services/vehicle_service.dart';
 import '../widgets/visual_parking_grid.dart';
@@ -36,10 +39,13 @@ class ReserveParkingScreen extends StatefulWidget {
 }
 
 class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
+  final _authorizedDriverController = TextEditingController();
   List<Vehicle> _vehicles = const [];
   Vehicle? _vehicle;
   ReservationAvailability? _availability;
   ReservationSlot? _slot;
+  int? _pendingDraftSlotId;
+  bool _draftRestored = false;
   late DateTime _startDate;
   late DateTime _endDate;
   late TimeOfDay _startTime;
@@ -52,6 +58,17 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
   @override
   void initState() {
     super.initState();
+    _applyDefaultSchedule();
+    _loadVehicles();
+  }
+
+  @override
+  void dispose() {
+    _authorizedDriverController.dispose();
+    super.dispose();
+  }
+
+  void _applyDefaultSchedule() {
     final initial = DateTime.now().add(const Duration(hours: 1));
     _startDate = widget.initialStartDate ?? DateTime(initial.year, initial.month, initial.day);
     _endDate = widget.initialEndDate ?? _startDate;
@@ -60,27 +77,116 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
     if (widget.initialStartDate == null && initial.hour == 23) {
       _endDate = _startDate.add(const Duration(days: 1));
     }
-    _loadVehicles();
+  }
+
+  static TimeOfDay? _parseTime(String value) {
+    final parts = value.split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return TimeOfDay(hour: h, minute: m);
+  }
+
+  void _persistDraft() {
+    unawaited(
+      BookingDraftService.saveDraft(
+        BookingDraft(
+          parkingSpaceId: widget.parkingSpaceId,
+          vehicleId: _vehicle?.id,
+          startDate: _date(_startDate),
+          endDate: _date(_endDate),
+          startTime: _time(_startTime),
+          endTime: _time(_endTime),
+          slotId: _slot?.id,
+          authorizedDriverName: _authorizedDriverController.text.trim(),
+          savedAt: DateTime.now(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _discardDraft() async {
+    await BookingDraftService.clearDraft(widget.parkingSpaceId);
+    if (!mounted) return;
+    setState(() {
+      _draftRestored = false;
+      _pendingDraftSlotId = null;
+      _authorizedDriverController.clear();
+      _applyDefaultSchedule();
+      _availability = null;
+      _slot = null;
+    });
+    if (_vehicle != null) {
+      await _checkAvailability();
+    }
   }
 
   Future<void> _loadVehicles() async {
     try {
-      final result = await VehicleService.fetchVehicles();
+      final results = await Future.wait([
+        VehicleService.fetchVehicles(),
+        BookingDraftService.loadDraft(widget.parkingSpaceId),
+      ]);
+      final result = results[0] as VehicleListResult;
+      final draft = results[1] as BookingDraft?;
+
       final approved = result.vehicles
           .where((vehicle) => vehicle.isApproved)
           .toList();
       if (!mounted) return;
+
       Vehicle? matchingVehicle;
-      if (widget.initialVehicleType != null && widget.initialVehicleType!.isNotEmpty) {
+      bool restored = false;
+
+      if (draft != null && widget.initialStartDate == null) {
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final parsedStart = DateTime.tryParse(draft.startDate);
+        final parsedEnd = DateTime.tryParse(draft.endDate);
+        final parsedStartTime = _parseTime(draft.startTime);
+        final parsedEndTime = _parseTime(draft.endTime);
+
+        if (parsedStart != null &&
+            !parsedStart.isBefore(today) &&
+            parsedEnd != null &&
+            parsedStartTime != null &&
+            parsedEndTime != null) {
+          _startDate = parsedStart;
+          _endDate = parsedEnd.isBefore(parsedStart) ? parsedStart : parsedEnd;
+          _startTime = parsedStartTime;
+          _endTime = parsedEndTime;
+          _pendingDraftSlotId = draft.slotId;
+          if (draft.authorizedDriverName != null &&
+              draft.authorizedDriverName!.isNotEmpty) {
+            _authorizedDriverController.text = draft.authorizedDriverName!;
+          }
+          if (draft.vehicleId != null) {
+            for (final v in approved) {
+              if (v.id == draft.vehicleId) {
+                matchingVehicle = v;
+                break;
+              }
+            }
+          }
+          restored = true;
+        }
+      }
+
+      if (matchingVehicle == null &&
+          widget.initialVehicleType != null &&
+          widget.initialVehicleType!.isNotEmpty) {
         try {
           matchingVehicle = approved.firstWhere(
             (v) => v.vehicleType.toLowerCase() == widget.initialVehicleType!.toLowerCase(),
           );
         } catch (_) {}
       }
+
       setState(() {
         _vehicles = approved;
         _vehicle = matchingVehicle ?? (approved.isEmpty ? null : approved.first);
+        _draftRestored = restored;
         _loading = false;
       });
       if (approved.isNotEmpty) await _checkAvailability();
@@ -112,12 +218,27 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
         endTime: _time(_endTime),
       );
       if (!mounted) return;
-      setState(() => _availability = availability);
+      ReservationSlot? restoredSlot;
+      if (_pendingDraftSlotId != null) {
+        for (final s in availability.slots) {
+          if (s.id == _pendingDraftSlotId && s.isAvailable) {
+            restoredSlot = s;
+            break;
+          }
+        }
+        _pendingDraftSlotId = null;
+      }
+      setState(() {
+        _availability = availability;
+        _slot = restoredSlot;
+      });
     } catch (error) {
       if (!mounted) return;
+      _persistDraft();
       setState(() {
         _availability = null;
-        _error = error.toString();
+        _error =
+            '${error.toString()} (Your booking progress has been saved as a draft.)';
       });
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -140,7 +261,9 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
         endDate: _date(_endDate),
         startTime: _time(_startTime),
         endTime: _time(_endTime),
+        authorizedDriverName: _authorizedDriverController.text.trim(),
       );
+      await BookingDraftService.clearDraft(widget.parkingSpaceId);
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -158,6 +281,7 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
+      _persistDraft();
       if (mounted) _showError(error);
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -190,6 +314,7 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       _availability = null;
       _slot = null;
     });
+    _persistDraft();
   }
 
   Future<void> _pickTime(bool start) async {
@@ -207,6 +332,7 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       _availability = null;
       _slot = null;
     });
+    _persistDraft();
   }
 
   void _showError(Object error) {
@@ -343,6 +469,48 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                         'No approved vehicle is available. Submit a vehicle in Profile and wait for admin approval.',
                   )
                 else ...[
+                  if (_draftRestored) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.indigo.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.indigo.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.restore_rounded,
+                            color: Colors.indigo.shade700,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Unfinished booking draft restored so you can continue where you left off.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.indigo.shade200
+                                    : Colors.indigo.shade900,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _discardDraft,
+                            child: const Text('Discard'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   _MultiVehicleSwitcher(
                     vehicles: _vehicles,
                     selectedVehicle: _vehicle,
@@ -352,8 +520,21 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                         _availability = null;
                         _slot = null;
                       });
+                      _persistDraft();
                       _checkAvailability();
                     },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _authorizedDriverController,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (_) => _persistDraft(),
+                    decoration: const InputDecoration(
+                      labelText: 'Authorized Driver / Companion Name (Optional)',
+                      hintText: 'e.g., Maria Santos — leave blank if you are driving',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -431,7 +612,10 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                     VisualParkingGrid(
                       slots: _availability!.slots,
                       selectedSlot: _slot,
-                      onSlotSelected: (slot) => setState(() => _slot = slot),
+                      onSlotSelected: (slot) {
+                        setState(() => _slot = slot);
+                        _persistDraft();
+                      },
                     ),
                     const SizedBox(height: 18),
                     FilledButton.icon(
@@ -706,10 +890,12 @@ class _MultiVehicleSwitcher extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${vehicle.vehicleType} • ${vehicle.make.isNotEmpty ? vehicle.make : 'Default'}',
+                              '${vehicle.vehicleType} • ${vehicle.isShared ? 'Shared by ${vehicle.ownerName ?? 'Owner'}' : (vehicle.make.isNotEmpty ? vehicle.make : 'Default')}',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: colors.onSurfaceVariant,
+                                color: vehicle.isShared
+                                    ? Colors.blue.shade700
+                                    : colors.onSurfaceVariant,
                                 fontWeight: FontWeight.w600,
                               ),
                               maxLines: 1,

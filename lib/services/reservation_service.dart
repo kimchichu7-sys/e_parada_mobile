@@ -72,7 +72,9 @@ class ReservationService {
     required String endDate,
     required String startTime,
     required String endTime,
+    String? authorizedDriverName,
   }) async {
+    final driverName = authorizedDriverName?.trim();
     final response = await ApiClient.postJson(
       'driver/parking-spaces/$parkingSpaceId/reservations',
       headers: await _headers(),
@@ -84,6 +86,8 @@ class ReservationService {
         'end_date': endDate,
         'start_time': startTime,
         'end_time': endTime,
+        if (driverName != null && driverName.isNotEmpty)
+          'authorized_driver_name': driverName,
       },
     );
     ApiClient.requireStatus(response, const {201});

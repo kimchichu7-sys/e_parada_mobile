@@ -210,28 +210,54 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
   }
 
   Future<void> _markPaid(OwnerReservation reservation) async {
+    final isCashSubmission = reservation.paymentMethod.toLowerCase() == 'cash';
+    final amountDue =
+        reservation.remainingBalance ?? reservation.totalAmount ?? 0.0;
     final method = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Verify ${reservation.backupReference} payment'),
-        content: const Text(
-          'Only confirm payment after checking the submitted proof or cash received.',
+        title: Text(
+          isCashSubmission
+              ? 'Confirm Cash Payment (${reservation.backupReference})'
+              : 'Verify ${reservation.backupReference} payment',
+        ),
+        content: Text(
+          isCashSubmission
+              ? '${reservation.driverName} chose Cash settlement (PHP ${amountDue.toStringAsFixed(2)}). Confirm only after you have physically received the cash.'
+              : 'Only confirm payment after checking the submitted proof or cash received.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Back'),
           ),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(context, 'cash'),
-            icon: const Icon(Icons.payments_outlined),
-            label: const Text('Cash'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, 'gcash'),
-            icon: const Icon(Icons.phone_android_outlined),
-            label: const Text('GCash'),
-          ),
+          if (isCashSubmission) ...[
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(context, 'gcash'),
+              icon: const Icon(Icons.phone_android_outlined),
+              label: const Text('GCash Instead'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(context, 'cash'),
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Confirm Cash Received'),
+            ),
+          ] else ...[
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(context, 'cash'),
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Cash'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context, 'gcash'),
+              icon: const Icon(Icons.phone_android_outlined),
+              label: const Text('GCash'),
+            ),
+          ],
         ],
       ),
     );
@@ -589,12 +615,71 @@ class _ReservationCard extends StatelessWidget {
                   : 'PHP ${reservation.totalAmount!.toStringAsFixed(2)}',
               subtitle: reservation.paymentStatus == 'paid'
                   ? 'Paid in full${reservation.paymentMethod.isEmpty ? '' : ' via ${reservation.paymentMethod.toUpperCase()}'}'
-                  : (reservation.isDownpaymentPaid
-                        ? '1-hr downpayment (PHP ${(reservation.downpaymentAmount ?? 0.0).toStringAsFixed(2)}) paid • Balance: PHP ${(reservation.remainingBalance ?? 0.0).toStringAsFixed(2)}'
-                        : (reservation.status == 'approved'
-                              ? 'Awaiting mandatory 1-hr downpayment (PHP ${(reservation.downpaymentAmount ?? 0.0).toStringAsFixed(2)})'
-                              : '${_title(reservation.paymentStatus)}${reservation.paymentMethod.isEmpty ? '' : ' via ${reservation.paymentMethod.toUpperCase()}'}')),
+                  : (reservation.paymentStatus == 'pending_verification'
+                        ? (reservation.paymentMethod.toLowerCase() == 'cash'
+                              ? 'Cash payment pending your confirmation • Due: PHP ${(reservation.remainingBalance ?? reservation.totalAmount ?? 0.0).toStringAsFixed(2)}'
+                              : 'Pending verification${reservation.paymentMethod.isEmpty ? '' : ' via ${reservation.paymentMethod.toUpperCase()}'}')
+                        : (reservation.isDownpaymentPaid
+                              ? '1-hr downpayment (PHP ${(reservation.downpaymentAmount ?? 0.0).toStringAsFixed(2)}) paid • Balance: PHP ${(reservation.remainingBalance ?? 0.0).toStringAsFixed(2)}'
+                              : (reservation.status == 'approved'
+                                    ? 'Awaiting mandatory 1-hr downpayment (PHP ${(reservation.downpaymentAmount ?? 0.0).toStringAsFixed(2)})'
+                                    : '${_title(reservation.paymentStatus)}${reservation.paymentMethod.isEmpty ? '' : ' via ${reservation.paymentMethod.toUpperCase()}'}'))),
             ),
+            if (reservation.canMarkPaid) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.amber.withValues(alpha: 0.65),
+                    width: 1.5,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      reservation.paymentMethod.toLowerCase() == 'cash'
+                          ? Icons.payments_rounded
+                          : Icons.verified_user_outlined,
+                      color: Colors.amber.shade900,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            reservation.paymentMethod.toLowerCase() == 'cash'
+                                ? 'Action Required: Confirm Cash Payment'
+                                : 'Action Required: Verify Payment',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            reservation.paymentMethod.toLowerCase() == 'cash'
+                                ? '${reservation.driverName} chose Cash (PHP ${(reservation.remainingBalance ?? reservation.totalAmount ?? 0.0).toStringAsFixed(2)}). Tap "Confirm Cash Payment" once you receive the cash.'
+                                : '${reservation.driverName} submitted payment proof. Review and confirm payment receipt.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (reservation.ownerNotes.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
@@ -695,7 +780,11 @@ class _ReservationCard extends StatelessWidget {
                         foregroundColor: Colors.white,
                       ),
                       icon: const Icon(Icons.verified_outlined),
-                      label: const Text('Verify payment'),
+                      label: Text(
+                        reservation.paymentMethod.toLowerCase() == 'cash'
+                            ? 'Confirm Cash Payment'
+                            : 'Verify payment',
+                      ),
                     ),
                   if (reservation.hasPaymentProof)
                     OutlinedButton.icon(
@@ -703,8 +792,7 @@ class _ReservationCard extends StatelessWidget {
                       icon: const Icon(Icons.receipt_long_outlined),
                       label: const Text('View proof'),
                     ),
-                  if (reservation.status == 'completed' ||
-                      reservation.paymentStatus == 'paid')
+                  if (reservation.paymentStatus == 'paid')
                     FilledButton.tonalIcon(
                       onPressed: disabled ? null : onReceipt,
                       icon: const Icon(Icons.receipt_long_rounded),

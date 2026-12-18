@@ -18,6 +18,7 @@ class DriverReservation {
     required this.startTime,
     required this.endTime,
     required this.status,
+    this.queuePosition,
     required this.ownerNotes,
     required this.totalHours,
     required this.totalAmount,
@@ -72,6 +73,7 @@ class DriverReservation {
   final String startTime;
   final String endTime;
   final String status;
+  final int? queuePosition;
   final String ownerNotes;
   final double? totalHours;
   final double? totalAmount;
@@ -108,6 +110,7 @@ class DriverReservation {
   final String refundStatus;
   final double? refundAmount;
 
+  bool get isQueued => status.trim().toLowerCase() == 'queued';
   bool get isDownpaymentForfeited => downpaymentStatus == 'forfeited';
   bool get isNoShowCancelled =>
       status == 'cancelled' &&
@@ -190,6 +193,7 @@ class DriverReservation {
       startTime: json['start_time']?.toString() ?? '',
       endTime: json['end_time']?.toString() ?? '',
       status: json['status']?.toString() ?? 'pending',
+      queuePosition: (json['queue_position'] as num?)?.toInt(),
       ownerNotes: json['owner_response_notes']?.toString() ?? '',
       totalHours: _decimal(json['total_hours']),
       totalAmount: _decimal(json['total_amount']),

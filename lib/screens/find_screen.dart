@@ -1310,7 +1310,7 @@ class _FindScreenState extends State<FindScreen> {
                   Icon(Icons.layers_outlined, size: 13, color: Color(0xFFFFDE70)),
                   SizedBox(width: 5),
                   Text(
-                    '2D FLOOR PLAN PREVIEW',
+                    'INTERACTIVE SLOT LAYOUT',
                     style: TextStyle(
                       color: Color(0xFFFFDE70),
                       fontSize: 10,

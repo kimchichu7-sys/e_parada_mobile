@@ -80,7 +80,10 @@ class _ReservationsScreenState extends State<ReservationsScreen>
 
   List<DriverReservation> get _pendingBookings =>
       _reservations
-          ?.where((r) => r.status.trim().toLowerCase() == 'pending')
+          ?.where((r) {
+            final s = r.status.trim().toLowerCase();
+            return s == 'pending' || s == 'queued';
+          })
           .toList() ??
       [];
 
@@ -91,7 +94,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
             return s == 'completed' ||
                 s == 'cancelled' ||
                 s == 'rejected' ||
-                (s != 'approved' && s != 'pending');
+                (s != 'approved' && s != 'pending' && s != 'queued');
           })
           .toList() ??
       [];
@@ -211,30 +214,31 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     _checkPendingPoll(list);
   }
 
-  Future<void> _performWithResult(
+  Future<ReservationActionResult?> _performWithResult(
     Future<ReservationActionResult> Function() action,
   ) async {
-    if (_acting) return;
+    if (_acting) return null;
     setState(() {
       _acting = true;
     });
     try {
       final result = await action();
-      if (!mounted) return;
+      if (!mounted) return result;
       if (result.reservation != null) {
         await _applyUpdatedReservation(result.reservation!);
       } else {
         await _refresh();
       }
-      if (!mounted) return;
+      if (!mounted) return result;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(result.message),
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return result;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return null;
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
@@ -249,6 +253,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
           ],
         ),
       );
+      return null;
     } finally {
       if (mounted) {
         setState(() {
@@ -449,7 +454,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     final selection = await showBillingPaymentDialog(context, reservation);
     if (selection == null) return;
     final file = selection.proof;
-    await _performWithResult(
+    final result = await _performWithResult(
       () async => ReservationService.submitPaymentWithResult(
         reservationId: reservation.id,
         paymentMethod: selection.method,
@@ -463,11 +468,16 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       ),
     );
 
-    if (!mounted) return;
+    if (!mounted || result == null) return;
+
+    final updated = result.reservation ?? reservation;
+    final isNowPaid = updated.paymentStatus == 'paid';
 
     if (isPayingDownpayment && reservation.status != 'completed') {
       final hasInstantVerification =
-          selection.gcashReference != null && selection.gcashReference!.isNotEmpty;
+          isNowPaid ||
+          (selection.gcashReference != null &&
+              selection.gcashReference!.isNotEmpty);
       await showDialog<void>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
@@ -493,12 +503,43 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     }
 
     if (reservation.status == 'completed') {
+      if (!isNowPaid) {
+        final isCash = selection.method == 'cash';
+        await showDialog<void>(
+          context: context,
+          builder: (dialogCtx) => AlertDialog(
+            icon: const Icon(
+              Icons.hourglass_top_rounded,
+              color: Color(0xFFD97706),
+              size: 32,
+            ),
+            title: Text(
+              isCash
+                  ? 'Awaiting Provider Cash Confirmation'
+                  : 'Awaiting Provider Verification',
+            ),
+            content: Text(
+              isCash
+                  ? 'Your cash payment for ${reservation.parkingSpaceName} has been submitted. Please hand the cash to the parking space provider so they can confirm receipt in their app. Your E-Receipt and rating will unlock once confirmed.'
+                  : 'Your payment proof for ${reservation.parkingSpaceName} has been submitted and is awaiting confirmation from the parking space provider.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Got it'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
       final shouldRate = await showDialog<bool>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
-          title: const Text('Payment Recorded'),
+          title: const Text('Payment Verified'),
           content: Text(
-            'Your payment for ${reservation.parkingSpaceName} has been submitted.\n\nWould you like to rate and review this parking space now?',
+            'Your payment for ${reservation.parkingSpaceName} has been confirmed.\n\nWould you like to rate and review this parking space now?',
           ),
           actions: [
             TextButton(
@@ -519,7 +560,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       );
 
       if (shouldRate == true && mounted) {
-        await _feedback(reservation);
+        await _feedback(updated);
       }
     }
   }
@@ -1117,6 +1158,114 @@ class _ReservationCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (reservation.isQueued) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: isDark ? 0.15 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.amber.withValues(alpha: isDark ? 0.5 : 0.65),
+                    width: 1.5,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.hourglass_top_rounded,
+                      color: isDark ? const Color(0xFFFDE68A) : Colors.amber.shade900,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'In Queue${reservation.queuePosition != null ? ' (#${reservation.queuePosition})' : ''} — Waiting for Slot Hold',
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              color: isDark ? const Color(0xFFFDE68A) : Colors.amber.shade900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Another driver submitted an earlier request for this slot. No downpayment is required while queued—you will be automatically promoted if their request is cancelled or declined.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? const Color(0xFFFEF3C7) : Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (reservation.status == 'completed' &&
+                reservation.paymentStatus == 'pending_verification') ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: isDark ? 0.15 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.amber.withValues(alpha: isDark ? 0.5 : 0.6),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.hourglass_top_rounded,
+                          color: isDark
+                              ? const Color(0xFFFDE68A)
+                              : Colors.amber.shade900,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            reservation.paymentMethod.toLowerCase() == 'cash'
+                                ? 'Awaiting Provider Cash Confirmation'
+                                : 'Awaiting Provider Payment Verification',
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  color: isDark
+                                      ? const Color(0xFFFDE68A)
+                                      : Colors.amber.shade900,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      reservation.paymentMethod.toLowerCase() == 'cash'
+                          ? 'Please hand the cash directly to the parking space provider. Your payment will be marked paid once they confirm receipt.'
+                          : 'Your payment proof has been submitted and is waiting for the parking space provider to verify.',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: isDark
+                            ? const Color(0xFFFEF3C7)
+                            : Colors.amber.shade900,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (reservation.status == 'approved' && reservation.timeOut == null && !reservation.isNoShowCancelled) ...[
               const SizedBox(height: 10),
               LiveOverstayTrackerCard(
@@ -1291,8 +1440,7 @@ class _ReservationCard extends StatelessWidget {
                     icon: const Icon(Icons.star_rounded, size: 18),
                     label: const Text('Rate Parking', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
-                if (reservation.status == 'completed' ||
-                    reservation.paymentStatus == 'paid')
+                if (reservation.paymentStatus == 'paid')
                   FilledButton.icon(
                     onPressed: disabled ? null : onReceipt,
                     style: FilledButton.styleFrom(

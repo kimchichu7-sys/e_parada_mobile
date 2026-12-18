@@ -95,8 +95,123 @@ class RegistrationValidation {
         : 'Use three letters and three or four digits, for example ABC 1234 or ABC 123.';
   }
 
+  static const Map<String, String> _ocrDigitMap = <String, String>{
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'L': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'T': '7',
+    'B': '8',
+  };
+
+  static const Map<String, String> _ocrLetterMap = <String, String>{
+    '0': 'O',
+    '1': 'I',
+    '2': 'Z',
+    '4': 'A',
+    '5': 'S',
+    '6': 'G',
+    '7': 'Z',
+    '8': 'B',
+  };
+
+  static String _toDigit(String ch) => _ocrDigitMap[ch] ?? ch;
+  static String _toLetter(String ch) => _ocrLetterMap[ch] ?? ch;
+
+  static String disambiguateOcrPlate(String value, String vehicleType) {
+    var s = value.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (s.isEmpty) return '';
+
+    if ((s.length == 7 || s.length == 8 || s.length == 11) &&
+        const {'I', '1', '4', '8', 'B'}.contains(s[0]) &&
+        RegExp(r'^[A-Z]{2}').hasMatch(s.substring(1, 3))) {
+      final rem = s.substring(1);
+      if (rem.length == 10 && RegExp(r'^[A-Z]{2}').hasMatch(rem)) {
+        s = rem;
+      } else if (rem.length == 7 &&
+          RegExp(r'^[A-Z]{3}').hasMatch(rem) &&
+          RegExp(r'[A-Z]{3}$').hasMatch(rem)) {
+        s = rem;
+      } else if (rem.length == 6 && isMotorcycle(vehicleType)) {
+        s = rem;
+      }
+    }
+
+    if (s.length == 10) {
+      final chars = s.split('');
+      chars[0] = _toLetter(chars[0]);
+      chars[1] = _toLetter(chars[1]);
+      if (chars[0] == 'W' && chars[1] == 'H') {
+        chars[0] = 'M';
+      }
+      chars[2] = _toDigit(chars[2]);
+      chars[3] = chars[0] == 'D' && chars[1] == 'L'
+          ? _toLetter(chars[3])
+          : _toDigit(chars[3]);
+      chars[4] = _toLetter(chars[4]);
+      chars[5] = _toLetter(chars[5]);
+      for (int i = 6; i < 10; i++) {
+        chars[i] = _toDigit(chars[i]);
+      }
+      return chars.join();
+    }
+
+    if (isMotorcycle(vehicleType) && s.length == 6) {
+      final chars = s.split('');
+      if (chars[0] == '0') {
+        chars[0] = 'D';
+      } else if (!RegExp(r'[A-Z]').hasMatch(chars[0])) {
+        chars[0] = _toLetter(chars[0]);
+      }
+      if (RegExp(r'[A-Z]').hasMatch(chars[5])) {
+        for (int i = 1; i < 5; i++) {
+          chars[i] = _toDigit(chars[i]);
+        }
+        return chars.join();
+      }
+      if (RegExp(r'\d').hasMatch(chars[1]) &&
+          RegExp(r'[A-Z]').hasMatch(chars[2])) {
+        for (int i = 3; i < 6; i++) {
+          chars[i] = _toDigit(chars[i]);
+        }
+        return chars.join();
+      }
+      return chars.join();
+    }
+
+    if (!isMotorcycle(vehicleType) && (s.length == 6 || s.length == 7)) {
+      int alphaCount = 0;
+      int digitCount = 0;
+      for (int i = 0; i < 3; i++) {
+        if (RegExp(r'[A-Z]').hasMatch(s[i])) alphaCount++;
+      }
+      for (int i = 3; i < s.length; i++) {
+        if (RegExp(r'\d').hasMatch(s[i])) digitCount++;
+      }
+      if (alphaCount >= 2 && digitCount >= (s.length - 4)) {
+        final chars = s.split('');
+        for (int i = 0; i < 3; i++) {
+          chars[i] = _toLetter(chars[i]);
+        }
+        for (int i = 3; i < s.length; i++) {
+          chars[i] = _toDigit(chars[i]);
+        }
+        return chars.join();
+      }
+    }
+
+    return s;
+  }
+
   static String normalizePlate(String value, String vehicleType) {
-    final compact = value.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final rawCompact = value.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final compact = RegExp(r'^([A-Z]{3})(\d{3,4})$').hasMatch(rawCompact)
+        ? rawCompact
+        : disambiguateOcrPlate(rawCompact, vehicleType);
 
     if (isMotorcycle(vehicleType)) {
       final formattedPatterns = <(RegExp, String Function(Match))>[

@@ -37,6 +37,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
   final _barangayController = TextEditingController();
 
   final Set<String> _vehicleTypes = <String>{};
+  final Map<String, int> _slotCountsByType = <String, int>{};
   final List<List<String>> _slotVehicleTypes = <List<String>>[];
   final List<XFile> _images = <XFile>[];
   XFile? _barangayClearance;
@@ -775,7 +776,131 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // Visual Layout Bay Preview
+                  // Per-Vehicle-Type Slot Allocation (Motor vs Car vs Van/Truck)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.brightness == Brightness.dark
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.directions_car_filled_outlined,
+                                size: 18, color: theme.colorScheme.primary),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'Slot Count by Vehicle Type',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () {
+                                final built = <List<String>>[];
+                                for (final type in _vehicleTypes) {
+                                  final count = (_slotCountsByType[type] ?? 1)
+                                      .clamp(0, 50);
+                                  for (var c = 0; c < count; c++) {
+                                    built.add(<String>[type]);
+                                  }
+                                }
+                                if (built.isEmpty && _vehicleTypes.isNotEmpty) {
+                                  built.add(<String>[_vehicleTypes.first]);
+                                }
+                                setState(() {
+                                  _slotVehicleTypes
+                                    ..clear()
+                                    ..addAll(built);
+                                });
+                              },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                              label: const Text(
+                                'Apply Counts',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Set dedicated slot counts for each vehicle type (e.g., Motorcycle vs Car vs Pickup/Van):',
+                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
+                        ),
+                        const SizedBox(height: 8),
+                        ..._vehicleTypes.map((type) {
+                          final currentCount = _slotCountsByType[type] ??
+                              _slotVehicleTypes
+                                  .where((s) => s.length == 1 && s.first == type)
+                                  .length;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    type,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                IconButton.outlined(
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 16,
+                                  onPressed: currentCount > 0
+                                      ? () => setState(() =>
+                                          _slotCountsByType[type] = currentCount - 1)
+                                      : null,
+                                  icon: const Icon(Icons.remove),
+                                ),
+                                SizedBox(
+                                  width: 34,
+                                  child: Text(
+                                    '$currentCount',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                IconButton.outlined(
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 16,
+                                  onPressed: currentCount < 50
+                                      ? () => setState(() =>
+                                          _slotCountsByType[type] = currentCount + 1)
+                                      : null,
+                                  icon: const Icon(Icons.add),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Interactive Parking Slot Layout (Tap a bay to switch its vehicle type)
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -787,59 +912,78 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.layers_outlined, size: 16, color: Color(0xFF38BDF8)),
+                            Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFF38BDF8)),
                             SizedBox(width: 6),
-                            Text(
-                              'Visual Floor Plan Preview',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
+                            Expanded(
+                              child: Text(
+                                'Interactive Parking Slot Layout (Tap a bay to cycle type)',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 10),
-                        SizedBox(
-                          height: 52,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _slotVehicleTypes.length,
-                            separatorBuilder: (_, _) => const SizedBox(width: 8),
-                            itemBuilder: (context, i) {
-                              return Container(
-                                width: 72,
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: List.generate(_slotVehicleTypes.length, (i) {
+                            final currentList = _slotVehicleTypes[i];
+                            final labelType = currentList.length > 1
+                                ? 'Multi (${currentList.length})'
+                                : (currentList.isNotEmpty ? currentList.first : 'Any');
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () {
+                                final ordered = _vehicleTypes.toList(growable: false);
+                                if (ordered.isEmpty) return;
+                                final currentPrimary =
+                                    currentList.isNotEmpty ? currentList.first : '';
+                                final nextIdx =
+                                    (ordered.indexOf(currentPrimary) + 1) % ordered.length;
+                                _applyToSingleSlot(i, [ordered[nextIdx]]);
+                              },
+                              child: Container(
+                                width: 92,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 8),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF0F172A),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFF38BDF8), width: 1.5),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFF38BDF8),
+                                    width: 1.5,
+                                  ),
                                 ),
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      'Bay ${i + 1}',
+                                      'Slot ${i + 1}',
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w900,
                                         fontSize: 12,
                                       ),
                                     ),
+                                    const SizedBox(height: 2),
                                     Text(
-                                      _slotVehicleTypes[i].isNotEmpty ? _slotVehicleTypes[i].first : 'Any',
+                                      labelType,
                                       style: const TextStyle(
                                         color: Color(0xFF94A3B8),
-                                        fontSize: 12,
+                                        fontSize: 11,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          }),
                         ),
                       ],
                     ),

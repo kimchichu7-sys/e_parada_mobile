@@ -253,6 +253,35 @@ class VehicleService {
     return body['message']?.toString() ?? 'Vehicle removed.';
   }
 
+  static Future<String> addCoDriver({
+    required int vehicleId,
+    required String email,
+  }) async {
+    final token = await AuthService.requireToken();
+    final response = await ApiClient.postJson(
+      'vehicles/$vehicleId/co-drivers',
+      headers: AuthService.bearerHeaders(token),
+      body: {'email': email.trim()},
+    );
+    ApiClient.requireStatus(response, const {200, 201});
+    final body = ApiClient.decodeObject(response);
+    return body['message']?.toString() ?? 'Co-driver authorized.';
+  }
+
+  static Future<String> removeCoDriver({
+    required int vehicleId,
+    required int coDriverId,
+  }) async {
+    final token = await AuthService.requireToken();
+    final response = await ApiClient.delete(
+      'vehicles/$vehicleId/co-drivers/$coDriverId',
+      headers: AuthService.bearerHeaders(token),
+    );
+    ApiClient.requireStatus(response, const {200});
+    final body = ApiClient.decodeObject(response);
+    return body['message']?.toString() ?? 'Co-driver access removed.';
+  }
+
   static Future<void> _syncMetaIfPresent(Map<String, dynamic> body) async {
     final meta = body['meta'];
     if (meta is Map) {

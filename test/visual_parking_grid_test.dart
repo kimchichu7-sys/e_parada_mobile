@@ -53,7 +53,7 @@ void main() {
     );
 
     expect(find.text('Select Parking Bay'), findsOneWidget);
-    expect(find.text('Floor Plan'), findsOneWidget);
+    expect(find.text('Interactive Map'), findsOneWidget);
     expect(find.text('Grid'), findsOneWidget);
     expect(find.text('DRIVEWAY ENTRY & AISLE'), findsOneWidget);
     expect(find.text('Bay A-1'), findsWidgets);

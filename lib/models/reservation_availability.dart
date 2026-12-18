@@ -6,6 +6,8 @@ class ReservationSlot {
     required this.supportsVehicle,
     required this.isOccupied,
     required this.isAvailable,
+    this.pendingQueueCount = 0,
+    this.isPendingHold = false,
   });
 
   final int id;
@@ -14,8 +16,11 @@ class ReservationSlot {
   final bool supportsVehicle;
   final bool isOccupied;
   final bool isAvailable;
+  final int pendingQueueCount;
+  final bool isPendingHold;
 
   factory ReservationSlot.fromJson(Map<String, dynamic> json) {
+    final pendingCount = (json['pending_queue_count'] as num?)?.toInt() ?? 0;
     return ReservationSlot(
       id: (json['id'] as num?)?.toInt() ?? 0,
       label: json['label']?.toString() ?? 'Slot',
@@ -25,6 +30,8 @@ class ReservationSlot {
       supportsVehicle: json['supports_vehicle'] == true,
       isOccupied: json['is_occupied'] == true,
       isAvailable: json['is_available'] == true,
+      pendingQueueCount: pendingCount,
+      isPendingHold: json['is_pending_hold'] == true || pendingCount > 0,
     );
   }
 }
