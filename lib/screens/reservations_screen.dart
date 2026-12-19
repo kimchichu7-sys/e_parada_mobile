@@ -14,6 +14,7 @@ import '../widgets/rebook_selection_dialog.dart';
 import '../widgets/reservation_action_dialogs.dart';
 import '../widgets/reservation_credential_dialog.dart';
 import 'find_screen.dart';
+import 'incident_report_screen.dart';
 import 'map_screen.dart';
 import 'reservation_conversation_screen.dart';
 
@@ -1452,6 +1453,30 @@ class _ReservationCard extends StatelessWidget {
                     icon: const Icon(Icons.receipt_long_rounded, size: 18),
                     label: const Text('E-Receipt', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
+                OutlinedButton.icon(
+                  onPressed: disabled
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => IncidentReportScreen(
+                                initialReservationId: reservation.id,
+                                initialParkingSpaceId: reservation.parkingSpaceId,
+                                initialReference: reservation.backupReference,
+                                initialSpaceName: reservation.parkingSpaceName,
+                                initialPlateNumber: reservation.plateNumber,
+                              ),
+                            ),
+                          );
+                        },
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.report_problem_outlined, size: 18),
+                  label: const Text('Report Incident', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
                 if (reservation.canCancel)
                   FilledButton.icon(
                     onPressed: disabled ? null : onCancel,

@@ -5,6 +5,7 @@ import '../services/owner_operations_service.dart';
 import '../utils/validators.dart';
 import '../widgets/digital_receipt_dialog.dart';
 import '../widgets/reservation_credential_dialog.dart';
+import 'incident_reports_list_screen.dart';
 import 'reservation_conversation_screen.dart';
 
 class OwnerReservationsScreen extends StatefulWidget {
@@ -394,6 +395,21 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Reservation Requests'),
+        actions: [
+          IconButton(
+            tooltip: 'Space Damage & Incident Reports',
+            icon: const Icon(Icons.report_problem_outlined),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      const IncidentReportsListScreen(isOwnerView: true),
+                ),
+              );
+            },
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(58),
           child: SizedBox(

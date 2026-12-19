@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/driver_reservation.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../services/reservation_service.dart';
 
 class IncidentReportScreen extends StatefulWidget {
   const IncidentReportScreen({
     super.key,
     this.initialReference = '',
     this.initialSpaceName = '',
+    this.initialPlateNumber = '',
+    this.initialReservationId,
+    this.initialParkingSpaceId,
   });
 
   final String initialReference;
   final String initialSpaceName;
+  final String initialPlateNumber;
+  final int? initialReservationId;
+  final int? initialParkingSpaceId;
 
   @override
   State<IncidentReportScreen> createState() => _IncidentReportScreenState();
@@ -22,22 +30,27 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   final _formKey = GlobalKey<FormState>();
   final _picker = ImagePicker();
 
-  String _category = 'Spatial Mismatch / Vehicle Overhang';
+  String _category = 'Property Damage Complaint';
   String _severity = 'Medium';
   late final TextEditingController _referenceController;
   late final TextEditingController _spaceController;
-  final _plateController = TextEditingController();
+  late final TextEditingController _plateController;
   final _descriptionController = TextEditingController();
   XFile? _evidencePhoto;
   bool _submitting = false;
 
+  int? _selectedReservationId;
+  int? _selectedParkingSpaceId;
+  List<DriverReservation> _recentReservations = const [];
+  List<Map<String, dynamic>> _parkingSpaces = const [];
+
   static const _categories = [
-    'Spatial Mismatch / Vehicle Overhang',
     'Property Damage Complaint',
+    'Spatial Mismatch / Vehicle Overhang',
     'Overcharging / Billing Surcharge Dispute',
     'Unauthorized Vehicle in Slot',
-    'System Issue / Technical Bug',
     'Safety or Hazard Concern',
+    'System Issue / Technical Bug',
     'Other Platform Concern',
   ];
 
@@ -48,6 +61,93 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     super.initState();
     _referenceController = TextEditingController(text: widget.initialReference);
     _spaceController = TextEditingController(text: widget.initialSpaceName);
+    _plateController = TextEditingController(text: widget.initialPlateNumber);
+    _selectedReservationId = widget.initialReservationId;
+    _selectedParkingSpaceId = widget.initialParkingSpaceId;
+    _loadContextOptions();
+  }
+
+  Future<void> _loadContextOptions() async {
+    try {
+      final results = await Future.wait<dynamic>([
+        ReservationService.fetchReservations().catchError((_) => <DriverReservation>[]),
+        () async {
+          try {
+            return await ApiClient.get('parking-spaces');
+          } catch (_) {
+            return null;
+          }
+        }(),
+      ]);
+      if (!mounted) return;
+      final reservations = (results[0] as List<DriverReservation>);
+      final spacesResp = results[1];
+      final spaces = <Map<String, dynamic>>[];
+      if (spacesResp != null) {
+        try {
+          final decoded = ApiClient.decodeObject(spacesResp);
+          final list = decoded['data'] as List? ?? const [];
+          for (final item in list) {
+            if (item is Map && item['id'] != null && item['space_name'] != null) {
+              spaces.add({
+                'id': (item['id'] as num).toInt(),
+                'name': item['space_name'].toString(),
+              });
+            }
+          }
+        } catch (_) {}
+      }
+      setState(() {
+        _recentReservations = reservations.take(20).toList(growable: false);
+        _parkingSpaces = spaces;
+        if (_selectedReservationId == null &&
+            _selectedParkingSpaceId == null &&
+            _spaceController.text.trim().isEmpty &&
+            _recentReservations.isNotEmpty) {
+          final latest = _recentReservations.first;
+          _selectedReservationId = latest.id;
+          _selectedParkingSpaceId = latest.parkingSpaceId;
+          _spaceController.text = latest.parkingSpaceName;
+          _referenceController.text = latest.backupReference;
+          if (_plateController.text.trim().isEmpty && latest.plateNumber.isNotEmpty) {
+            _plateController.text = latest.plateNumber;
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _onReservationSelected(int? reservationId) {
+    setState(() {
+      _selectedReservationId = reservationId;
+      if (reservationId != null) {
+        for (final r in _recentReservations) {
+          if (r.id == reservationId) {
+            _selectedParkingSpaceId = r.parkingSpaceId;
+            _spaceController.text = r.parkingSpaceName;
+            _referenceController.text = r.backupReference;
+            if (r.plateNumber.isNotEmpty) {
+              _plateController.text = r.plateNumber;
+            }
+            break;
+          }
+        }
+      }
+    });
+  }
+
+  void _onSpaceSelected(int? spaceId) {
+    setState(() {
+      _selectedParkingSpaceId = spaceId;
+      if (spaceId != null) {
+        for (final s in _parkingSpaces) {
+          if (s['id'] == spaceId) {
+            _spaceController.text = s['name'].toString();
+            break;
+          }
+        }
+      }
+    });
   }
 
   @override
@@ -76,6 +176,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
 
     setState(() => _submitting = true);
     String incidentId;
+    String? notifiedSpaceName;
     try {
       final token = await AuthService.requireToken();
       final response = await ApiClient.postJson(
@@ -85,6 +186,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
           'category': 'incident_report',
           'subject': _category,
           'severity': _severity,
+          if (_selectedParkingSpaceId != null)
+            'parking_space_id': _selectedParkingSpaceId,
+          if (_selectedReservationId != null)
+            'reservation_id': _selectedReservationId,
           'parking_space': _spaceController.text.trim(),
           'reservation_reference': _referenceController.text.trim(),
           'plate_number': _plateController.text.trim(),
@@ -96,6 +201,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
       incidentId = decoded['tracking_id']?.toString().trim().isNotEmpty == true
           ? decoded['tracking_id'].toString()
           : 'INC-${decoded['support_request']?['id'] ?? 'SUBMITTED'}';
+      notifiedSpaceName = decoded['support_request']?['parking_space_name']?.toString();
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -121,9 +227,11 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Your report has been securely submitted to E-Parada administrative moderation.',
-              style: TextStyle(fontSize: 14),
+            Text(
+              notifiedSpaceName != null && notifiedSpaceName.isNotEmpty
+                  ? 'Your report has been sent to $notifiedSpaceName\'s parking owner (so they can issue an official damage report) and to E-Parada administrators.'
+                  : 'Your report has been securely submitted to E-Parada administrative moderation.',
+              style: const TextStyle(fontSize: 14),
             ),
             const SizedBox(height: 14),
             Container(
@@ -267,20 +375,90 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
               ),
               const SizedBox(height: 18),
 
-              // Space / Location
-              const Text(
-                'Parking Space / Location',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _spaceController,
-                decoration: const InputDecoration(
-                  hintText: 'e.g. NU Laguna Parking Bay or Street Address',
-                  prefixIcon: Icon(Icons.local_parking_rounded),
+              // Reservation Link Dropdown (auto-notifies exact Parking Space Owner)
+              if (_recentReservations.isNotEmpty) ...[
+                const Text(
+                  'Related Reservation (Notifies Space Owner)',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                 ),
-              ),
-              const SizedBox(height: 18),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int?>(
+                  initialValue: _recentReservations.any((r) => r.id == _selectedReservationId)
+                      ? _selectedReservationId
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.bookmark_border_rounded),
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('None / Choose parking space manually'),
+                    ),
+                    ..._recentReservations.map(
+                      (r) => DropdownMenuItem<int?>(
+                        value: r.id,
+                        child: Text(
+                          '${r.backupReference} — ${r.parkingSpaceName} (${r.reservationDate})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: _onReservationSelected,
+                ),
+                const SizedBox(height: 18),
+              ],
+
+              // Parking Space Picker Dropdown
+              if (_parkingSpaces.isNotEmpty) ...[
+                const Text(
+                  'Parking Space *',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int?>(
+                  initialValue: _parkingSpaces.any((s) => s['id'] == _selectedParkingSpaceId)
+                      ? _selectedParkingSpaceId
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.local_parking_rounded),
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('General / Select a parking space'),
+                    ),
+                    ..._parkingSpaces.map(
+                      (s) => DropdownMenuItem<int?>(
+                        value: s['id'] as int,
+                        child: Text(
+                          s['name'].toString(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: _onSpaceSelected,
+                ),
+                const SizedBox(height: 18),
+              ] else ...[
+                // Fallback Space / Location text field
+                const Text(
+                  'Parking Space / Location',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _spaceController,
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. NU Laguna Parking Bay or Street Address',
+                    prefixIcon: Icon(Icons.local_parking_rounded),
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
 
               // Reservation Reference & Vehicle Plate
               Row(
