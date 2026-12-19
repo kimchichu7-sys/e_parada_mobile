@@ -93,9 +93,11 @@ class OwnerOperationsService {
     required int overstayGraceMinutes,
     required int abandonedAfterHours,
     required List<List<String>> slotVehicleTypes,
+    int motorcyclesPerCarSlot = 3,
     ParkingLayoutConfig? layoutConfig,
     List<double>? slotRotations,
     List<String>? slotLabels,
+    List<int>? slotMotorcycleCapacities,
     required List<UploadFileData> images,
     UploadFileData? barangayClearance,
     UploadFileData? taxDeclaration,
@@ -117,6 +119,7 @@ class OwnerOperationsService {
       'overstay_grace_minutes': overstayGraceMinutes.toString(),
       'abandoned_after_hours': abandonedAfterHours.toString(),
       'total_slots': slotVehicleTypes.length.toString(),
+      'motorcycles_per_car_slot': motorcyclesPerCarSlot.clamp(1, 4).toString(),
       if (layoutConfig != null) 'layout_config': jsonEncode(layoutConfig.toJson()),
       'is_available': isAvailable ? '1' : '0',
       if (!isAvailable && unavailabilityReason != null && unavailabilityReason.trim().isNotEmpty)
@@ -136,6 +139,10 @@ class OwnerOperationsService {
       }
       if (slotLabels != null && slot < slotLabels.length && slotLabels[slot].trim().isNotEmpty) {
         fields['slot_labels[$slot]'] = slotLabels[slot].trim();
+      }
+      if (slotMotorcycleCapacities != null && slot < slotMotorcycleCapacities.length) {
+        fields['slot_motorcycle_capacities[$slot]'] =
+            slotMotorcycleCapacities[slot].clamp(1, 6).toString();
       }
     }
 

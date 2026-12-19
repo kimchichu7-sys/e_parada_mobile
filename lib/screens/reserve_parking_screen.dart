@@ -643,6 +643,7 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                       layoutConfig: _availability!.layoutConfig,
                       slotCountsByVehicleType:
                           _availability!.slotCountsByVehicleType,
+                      selectedVehicleType: _vehicle?.vehicleType,
                       onSlotSelected: (slot) {
                         setState(() => _slot = slot);
                         _persistDraft();

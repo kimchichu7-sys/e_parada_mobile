@@ -41,6 +41,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
   final Set<String> _vehicleTypes = <String>{};
   final List<EditableSlotItem> _slots = <EditableSlotItem>[];
   ParkingLayoutConfig _layoutConfig = const ParkingLayoutConfig();
+  int _motorcyclesPerCarSlot = 3;
   final List<XFile> _images = <XFile>[];
   XFile? _barangayClearance;
   XFile? _taxDeclaration;
@@ -63,8 +64,16 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
     final space = widget.space;
 
     if (space == null) {
-      _vehicleTypes.add('Car');
-      _slots.add(EditableSlotItem(label: 'Slot 1', types: ['Car'], rotation: 0));
+      _vehicleTypes.addAll(['Car', 'Motorcycle']);
+      _motorcyclesPerCarSlot = 3;
+      _slots.add(
+        EditableSlotItem(
+          label: 'Slot 1',
+          types: ['Car', 'Motorcycle'],
+          rotation: 0,
+          motorcycleCapacity: 3,
+        ),
+      );
       return;
     }
 
@@ -80,6 +89,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
     }
     _vehicleTypes.addAll(space.vehicleTypes);
     _layoutConfig = space.layoutConfig;
+    _motorcyclesPerCarSlot = space.motorcyclesPerCarSlot.clamp(1, 4);
     _open24Hours = space.isOpen24Hours;
     _openingTime = _parseTime(space.openingTime) ?? _openingTime;
     _closingTime = _parseTime(space.closingTime) ?? _closingTime;
@@ -102,6 +112,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
             label: slot.label.isNotEmpty ? slot.label : 'Slot ${slot.number}',
             types: List<String>.from(slot.supportedVehicleTypes),
             rotation: rot,
+            motorcycleCapacity: slot.motorcycleCapacity.clamp(1, 6),
           ),
         );
       }
@@ -113,6 +124,7 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
             label: 'Slot ${index + 1}',
             types: List<String>.from(_vehicleTypes),
             rotation: _layoutConfig.defaultRotation,
+            motorcycleCapacity: _motorcyclesPerCarSlot,
           ),
         );
       }
@@ -252,8 +264,15 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
 
   void _toggleVehicleType(String type, bool selected) {
     setState(() {
+      final previousCount = _vehicleTypes.length;
       if (selected) {
         _vehicleTypes.add(type);
+        // Include newly enabled type in bays that already accepted all previous types
+        for (final slot in _slots) {
+          if (slot.types.length == previousCount && !slot.types.contains(type)) {
+            slot.types.add(type);
+          }
+        }
       } else if (_vehicleTypes.length > 1) {
         _vehicleTypes.remove(type);
       }
@@ -266,13 +285,20 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
     for (final slot in _slots) {
       slot.types.removeWhere((type) => !_vehicleTypes.contains(type));
       if (slot.types.isEmpty) slot.types.add(fallback);
+      final hasFourWheel = slot.types.any((t) => !t.toLowerCase().contains('motorcycle'));
+      if (!hasFourWheel && slot.motorcycleCapacity < 1) {
+        slot.motorcycleCapacity = 1;
+      } else if (hasFourWheel && slot.motorcycleCapacity < 1) {
+        slot.motorcycleCapacity = _motorcyclesPerCarSlot;
+      }
     }
     if (_slots.isEmpty) {
       _slots.add(
         EditableSlotItem(
           label: 'Slot 1',
-          types: [fallback],
+          types: List<String>.from(_vehicleTypes),
           rotation: _layoutConfig.defaultRotation,
+          motorcycleCapacity: _motorcyclesPerCarSlot,
         ),
       );
     }
@@ -331,9 +357,12 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
         overstayGraceMinutes: _graceMinutes,
         abandonedAfterHours: _abandonedHours,
         slotVehicleTypes: _slots.map((s) => s.types).toList(growable: false),
+        motorcyclesPerCarSlot: _motorcyclesPerCarSlot,
         layoutConfig: _layoutConfig,
         slotRotations: _slots.map((s) => s.rotation).toList(growable: false),
         slotLabels: _slots.map((s) => s.label).toList(growable: false),
+        slotMotorcycleCapacities:
+            _slots.map((s) => s.motorcycleCapacity).toList(growable: false),
         images: uploads,
         barangayClearance: _barangayClearance != null
             ? UploadFileData(
@@ -658,11 +687,16 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
                     vehicleTypes: _vehicleTypes.toList(growable: false),
                     slots: _slots,
                     layoutConfig: _layoutConfig,
+                    motorcyclesPerCarSlot: _motorcyclesPerCarSlot,
+                    onMotorcyclesPerCarSlotChanged: (val) {
+                      setState(() => _motorcyclesPerCarSlot = val.clamp(1, 4));
+                    },
                     onChanged: (nextSlots, nextConfig) {
+                      final safeSlots = List<EditableSlotItem>.from(nextSlots);
                       setState(() {
                         _slots
                           ..clear()
-                          ..addAll(nextSlots);
+                          ..addAll(safeSlots);
                         _layoutConfig = nextConfig;
                       });
                     },

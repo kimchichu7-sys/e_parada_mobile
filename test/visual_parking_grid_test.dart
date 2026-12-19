@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('VisualParkingGrid renders floor plan stalls and allows selecting available bay', (tester) async {
+  testWidgets('VisualParkingGrid renders floor plan stalls, shared moto bays, and auto-assigns best slot', (tester) async {
     final slots = [
       const ReservationSlot(
         id: 1,
@@ -15,19 +15,27 @@ void main() {
         supportsVehicle: true,
         isOccupied: false,
         isAvailable: true,
+        motorcycleCapacity: 3,
+        approvedMotorcycleCount: 0,
+        remainingMotorcycleSpots: 3,
+        isSharedMotorcycleMode: false,
       ),
       const ReservationSlot(
         id: 2,
         label: 'Bay A-2',
-        supportedVehicleTypes: ['Car'],
+        supportedVehicleTypes: ['Car', 'Motorcycle'],
         supportsVehicle: true,
-        isOccupied: true,
-        isAvailable: false,
+        isOccupied: false,
+        isAvailable: true,
+        motorcycleCapacity: 3,
+        approvedMotorcycleCount: 1,
+        remainingMotorcycleSpots: 2,
+        isSharedMotorcycleMode: true,
       ),
       const ReservationSlot(
         id: 3,
         label: 'Bay B-1',
-        supportedVehicleTypes: ['Motorcycle'],
+        supportedVehicleTypes: ['Car'],
         supportsVehicle: false,
         isOccupied: false,
         isAvailable: false,
@@ -45,6 +53,8 @@ void main() {
                 child: VisualParkingGrid(
                   slots: slots,
                   selectedSlot: selected,
+                  selectedVehicleType: 'Motorcycle',
+                  slotCountsByVehicleType: const {'Car': 3, 'Motorcycle': 6},
                   onSlotSelected: (slot) => setState(() => selected = slot),
                 ),
               );
@@ -55,19 +65,12 @@ void main() {
     );
 
     expect(find.text('Select Parking Bay'), findsOneWidget);
-    expect(find.text('Interactive Map'), findsOneWidget);
-    expect(find.text('Grid'), findsOneWidget);
-    expect(find.text('DRIVEWAY ENTRY & AISLE'), findsOneWidget);
-    expect(find.text('Bay A-1'), findsWidgets);
-    expect(find.text('Bay A-2'), findsWidgets);
-    expect(find.text('Bay B-1'), findsWidgets);
+    expect(find.text('SHARED 1/3 (2 LEFT)'), findsOneWidget);
 
-    // Tap available slot Bay A-1
-    await tester.tap(find.text('Bay A-1').first, warnIfMissed: false);
+    // Auto-Assign Best should pick the partially-filled shared moto bay (Bay A-2) first
+    await tester.tap(find.text('Auto-Assign Best'));
     await tester.pumpAndSettle();
-
-    expect(selected?.id, equals(1));
-    expect(find.text('Selected: Bay A-1 (Ready to reserve)'), findsOneWidget);
+    expect(selected?.id, equals(2));
 
     // Switch to Grid layout mode
     await tester.tap(find.text('Grid'));
@@ -75,11 +78,15 @@ void main() {
     expect(find.text('Bay A-1'), findsWidgets);
   });
 
-  testWidgets('OwnerSlotLayoutEditor updates slot counts, layout, orientation, and entrance live', (tester) async {
-    var slots = <EditableSlotItem>[
-      EditableSlotItem(label: 'Slot 1', types: ['Car'], rotation: 0),
+  testWidgets('OwnerSlotLayoutEditor preserves all slots when changing entrance, layout, columns, and orientation', (tester) async {
+    // Intentionally mirror OwnerSpaceFormScreen's mutable list pattern to guarantee the reset-to-zero bug cannot return!
+    final slots = <EditableSlotItem>[
+      EditableSlotItem(label: 'Slot 1', types: ['Car', 'Motorcycle'], rotation: 0, motorcycleCapacity: 3),
+      EditableSlotItem(label: 'Slot 2', types: ['Car', 'Motorcycle'], rotation: 0, motorcycleCapacity: 3),
+      EditableSlotItem(label: 'Slot 3', types: ['Car', 'Motorcycle'], rotation: 0, motorcycleCapacity: 3),
     ];
     var config = const ParkingLayoutConfig();
+    var motoPerCar = 3;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -92,9 +99,14 @@ void main() {
                   vehicleTypes: const ['Car', 'Motorcycle'],
                   slots: slots,
                   layoutConfig: config,
+                  motorcyclesPerCarSlot: motoPerCar,
+                  onMotorcyclesPerCarSlotChanged: (v) => setState(() => motoPerCar = v),
                   onChanged: (nextSlots, nextConfig) {
+                    final safeCopy = List<EditableSlotItem>.from(nextSlots);
                     setState(() {
-                      slots = nextSlots;
+                      slots
+                        ..clear()
+                        ..addAll(safeCopy);
                       config = nextConfig;
                     });
                   },
@@ -106,17 +118,32 @@ void main() {
       ),
     );
 
-    expect(find.text('Slots by Vehicle Type'), findsOneWidget);
-    expect(find.text('Slot 1'), findsOneWidget);
+    expect(find.text('Total Slots & Shared Capacity'), findsOneWidget);
+    expect(find.text('Motorcycle: up to 9'), findsOneWidget);
+    expect(find.text('Car: up to 3'), findsOneWidget);
 
-    // Switch arrangement to Single Row and orientation to Angled
+    // Change entrance to Left — slots MUST remain intact (3 slots, NOT wiped to 0!)
+    await tester.tap(find.text('Left'));
+    await tester.pumpAndSettle();
+    expect(config.entrance, 'left');
+    expect(slots.length, 3);
+
+    // Change arrangement to Single Row, then Grid, then columns = 3 — slots MUST remain intact!
     await tester.tap(find.text('Single Row'));
     await tester.pumpAndSettle();
     expect(config.layout, 'single_row');
+    expect(slots.length, 3);
 
+    await tester.tap(find.text('Grid'));
+    await tester.pumpAndSettle();
+    expect(config.layout, 'grid');
+    expect(slots.length, 3);
+
+    // Change orientation to Angled — slots remain intact and rotate to 45°
     await tester.tap(find.text('⤢ Angled'));
     await tester.pumpAndSettle();
     expect(config.orientation, 'angled');
+    expect(slots.length, 3);
     expect(slots.first.rotation, 45);
   });
 }

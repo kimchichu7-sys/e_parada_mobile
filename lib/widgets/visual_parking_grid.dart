@@ -17,6 +17,7 @@ class VisualParkingGrid extends StatefulWidget {
     this.initialLayout = ParkingGridLayout.floorPlan,
     this.layoutConfig = const ParkingLayoutConfig(),
     this.slotCountsByVehicleType = const {},
+    this.selectedVehicleType,
   });
 
   final List<ReservationSlot> slots;
@@ -25,6 +26,7 @@ class VisualParkingGrid extends StatefulWidget {
   final ParkingGridLayout initialLayout;
   final ParkingLayoutConfig layoutConfig;
   final Map<String, int> slotCountsByVehicleType;
+  final String? selectedVehicleType;
 
   @override
   State<VisualParkingGrid> createState() => _VisualParkingGridState();
@@ -155,31 +157,44 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
         ),
         const SizedBox(height: 10),
 
-        // Vehicle-Type Capacity Breakdown (when available)
-        if (widget.slotCountsByVehicleType.isNotEmpty) ...[
+        // Vehicle-Type Capacity Breakdown + Auto-Assign Best Slot
+        if (widget.slotCountsByVehicleType.isNotEmpty || widget.slots.any((s) => s.isAvailable)) ...[
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: widget.slotCountsByVehicleType.entries.map((entry) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: colors.primary.withValues(alpha: 0.25),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ...widget.slotCountsByVehicleType.entries.map((entry) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.25),
+                    ),
                   ),
-                ),
-                child: Text(
-                  '${entry.key}: ${entry.value} ${entry.value == 1 ? 'slot' : 'slots'}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    color: colors.primary,
+                  child: Text(
+                    '${entry.key}: up to ${entry.value}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: colors.primary,
+                    ),
                   ),
+                );
+              }),
+              if (widget.slots.any((s) => s.isAvailable))
+                ActionChip(
+                  avatar: const Icon(Icons.auto_awesome_rounded, size: 15, color: Color(0xFF0891B2)),
+                  label: const Text(
+                    'Auto-Assign Best',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _autoAssignBestSlot,
                 ),
-              );
-            }).toList(growable: false),
+            ],
           ),
           const SizedBox(height: 10),
         ],
@@ -256,23 +271,45 @@ class _VisualParkingGridState extends State<VisualParkingGrid> {
     );
   }
 
+  void _autoAssignBestSlot() {
+    final candidates = widget.slots.where((s) => s.isAvailable).toList();
+    if (candidates.isEmpty) return;
+    final isMoto = (widget.selectedVehicleType ?? '').toLowerCase().contains('motorcycle');
+    candidates.sort((a, b) {
+      if (isMoto) {
+        final aShared = a.isSharedMotorcycleMode ? 0 : 1;
+        final bShared = b.isSharedMotorcycleMode ? 0 : 1;
+        if (aShared != bShared) return aShared.compareTo(bShared);
+      }
+      final pendCmp = a.pendingQueueCount.compareTo(b.pendingQueueCount);
+      if (pendCmp != 0) return pendCmp;
+      return a.id.compareTo(b.id);
+    });
+    widget.onSlotSelected(candidates.first);
+  }
+
   Widget _buildLegend(BuildContext context) {
     return Wrap(
       spacing: 12,
       runSpacing: 6,
       children: [
-        _LegendItem(
-          color: const Color(0xFF16A34A),
+        const _LegendItem(
+          color: Color(0xFF16A34A),
           label: 'Available',
           icon: Icons.check_circle_outline,
         ),
-        _LegendItem(
-          color: const Color(0xFFD97706),
+        const _LegendItem(
+          color: Color(0xFF06B6D4),
+          label: 'Shared Moto',
+          icon: Icons.two_wheeler_outlined,
+        ),
+        const _LegendItem(
+          color: Color(0xFFD97706),
           label: 'In Queue',
           icon: Icons.hourglass_top_rounded,
         ),
-        _LegendItem(
-          color: const Color(0xFFDC2626),
+        const _LegendItem(
+          color: Color(0xFFDC2626),
           label: 'Occupied',
           icon: Icons.block_rounded,
         ),
@@ -633,6 +670,7 @@ class _ParkingStallCard extends StatelessWidget {
     final isAvailable = slot.isAvailable;
     final isOccupied = slot.isOccupied;
     final isPendingHold = !isOccupied && slot.isPendingHold;
+    final isSharedMoto = isAvailable && slot.isSharedMotorcycleMode;
     final isHorizontal = rotation == 90;
     final isAngled = rotation == 45;
 
@@ -648,6 +686,10 @@ class _ParkingStallCard extends StatelessWidget {
       borderColor = const Color(0xFFEF4444).withValues(alpha: 0.5);
       backgroundColor = const Color(0xFF7F1D1D).withValues(alpha: 0.4);
       textColor = const Color(0xFFFCA5A5);
+    } else if (isSharedMoto) {
+      borderColor = const Color(0xFF06B6D4);
+      backgroundColor = const Color(0xFF164E63).withValues(alpha: 0.45);
+      textColor = const Color(0xFF67E8F9);
     } else if (isAvailable && isPendingHold) {
       borderColor = const Color(0xFFF59E0B);
       backgroundColor = const Color(0xFF78350F).withValues(alpha: 0.4);
@@ -660,6 +702,31 @@ class _ParkingStallCard extends StatelessWidget {
       borderColor = const Color(0xFF64748B);
       backgroundColor = const Color(0xFF334155).withValues(alpha: 0.3);
       textColor = const Color(0xFF94A3B8);
+    }
+
+    String statusLabel() {
+      if (isSelected) {
+        if (slot.isSharedMotorcycleMode) {
+          return 'SELECTED (${slot.approvedMotorcycleCount}/${slot.motorcycleCapacity} MOTO)';
+        }
+        return 'SELECTED';
+      }
+      if (isOccupied) {
+        if (slot.approvedMotorcycleCount > 0 && slot.motorcycleCapacity > 1) {
+          return slot.remainingMotorcycleSpots > 0
+              ? 'IN USE (${slot.approvedMotorcycleCount}/${slot.motorcycleCapacity} MOTO)'
+              : 'FULL (${slot.motorcycleCapacity}/${slot.motorcycleCapacity} MOTO)';
+        }
+        return 'OCCUPIED';
+      }
+      if (isSharedMoto) {
+        return 'SHARED ${slot.approvedMotorcycleCount}/${slot.motorcycleCapacity} (${slot.remainingMotorcycleSpots} LEFT)';
+      }
+      if (isAvailable) {
+        if (isPendingHold) return 'QUEUE (${slot.pendingQueueCount})';
+        return 'AVAILABLE';
+      }
+      return 'UNSUPPORTED';
     }
 
     Widget inner = Row(
@@ -709,17 +776,9 @@ class _ParkingStallCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                isSelected
-                    ? 'SELECTED'
-                    : isOccupied
-                        ? 'OCCUPIED'
-                        : isAvailable
-                            ? (isPendingHold
-                                ? 'QUEUE (${slot.pendingQueueCount})'
-                                : 'AVAILABLE')
-                            : 'UNSUPPORTED',
+                statusLabel(),
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.2,
                   color: textColor,
@@ -861,9 +920,13 @@ class _CompactSlotCard extends StatelessWidget {
               isSelected
                   ? 'Selected'
                   : slot.isOccupied
-                      ? 'Occupied'
+                      ? (slot.approvedMotorcycleCount > 0 && slot.motorcycleCapacity > 1
+                          ? 'In Use (${slot.approvedMotorcycleCount}/${slot.motorcycleCapacity} Moto)'
+                          : 'Occupied')
                       : isAvailable
-                          ? 'Available'
+                          ? (slot.isSharedMotorcycleMode
+                              ? 'Shared ${slot.approvedMotorcycleCount}/${slot.motorcycleCapacity} (${slot.remainingMotorcycleSpots} left)'
+                              : 'Available')
                           : 'Unsupported',
               style: TextStyle(
                 fontSize: 12,

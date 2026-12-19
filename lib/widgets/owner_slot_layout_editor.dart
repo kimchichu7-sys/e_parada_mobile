@@ -7,11 +7,13 @@ class EditableSlotItem {
     required this.label,
     required this.types,
     required this.rotation,
+    this.motorcycleCapacity = 3,
   });
 
   String label;
   List<String> types;
   double rotation;
+  int motorcycleCapacity;
 }
 
 class OwnerSlotLayoutEditor extends StatelessWidget {
@@ -21,18 +23,27 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
     required this.slots,
     required this.layoutConfig,
     required this.onChanged,
+    this.motorcyclesPerCarSlot = 3,
+    this.onMotorcyclesPerCarSlotChanged,
   });
 
   final List<String> vehicleTypes;
   final List<EditableSlotItem> slots;
   final ParkingLayoutConfig layoutConfig;
+  final int motorcyclesPerCarSlot;
+  final ValueChanged<int>? onMotorcyclesPerCarSlotChanged;
   final void Function(List<EditableSlotItem> nextSlots, ParkingLayoutConfig nextConfig) onChanged;
 
-  int _countForType(String type) {
-    return slots.where((s) => s.types.length == 1 && s.types.first == type).length;
-  }
+  static bool _isMoto(String type) => type.toLowerCase().contains('motorcycle');
 
-  int get _mixedCount => slots.where((s) => s.types.length > 1).length;
+  static bool _hasFourWheel(List<String> types) =>
+      types.any((t) => !_isMoto(t));
+
+  static bool _supportsMoto(List<String> types) =>
+      types.any(_isMoto);
+
+  bool get _lotSupportsBoth =>
+      _hasFourWheel(vehicleTypes) && _supportsMoto(vehicleTypes);
 
   void _relabelDefaults(List<EditableSlotItem> list) {
     final defaultRegex = RegExp(r'^Slot \d+$', caseSensitive: false);
@@ -43,40 +54,64 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
     }
   }
 
-  void _addSlotOfType(String type) {
-    if (slots.length >= 100) return;
-    final next = _cloneSlots()
-      ..add(
-        EditableSlotItem(
-          label: 'Slot ${slots.length + 1}',
-          types: [type],
-          rotation: layoutConfig.defaultRotation,
-        ),
-      );
+  List<EditableSlotItem> _cloneSlots() {
+    return slots
+        .map(
+          (s) => EditableSlotItem(
+            label: s.label,
+            types: List<String>.from(s.types),
+            rotation: s.rotation,
+            motorcycleCapacity: s.motorcycleCapacity,
+          ),
+        )
+        .toList();
+  }
+
+  void _setTotalSlots(int targetCount) {
+    final clamped = targetCount.clamp(1, 100);
+    final next = _cloneSlots();
+    if (clamped > next.length) {
+      final defaultTypes = vehicleTypes.isNotEmpty ? List<String>.from(vehicleTypes) : ['Car'];
+      final cap = _hasFourWheel(defaultTypes) ? motorcyclesPerCarSlot.clamp(1, 4) : 1;
+      for (var i = next.length; i < clamped; i++) {
+        next.add(
+          EditableSlotItem(
+            label: 'Slot ${i + 1}',
+            types: List<String>.from(defaultTypes),
+            rotation: layoutConfig.defaultRotation,
+            motorcycleCapacity: cap,
+          ),
+        );
+      }
+    } else if (clamped < next.length) {
+      next.removeRange(clamped, next.length);
+      _relabelDefaults(next);
+    }
     onChanged(next, layoutConfig);
   }
 
-  void _removeSlotOfType(String type) {
-    if (slots.length <= 1) return;
+  void _setMotorcyclesPerCarSlot(int value) {
+    final clamped = value.clamp(1, 4);
+    onMotorcyclesPerCarSlotChanged?.call(clamped);
     final next = _cloneSlots();
-    for (var i = next.length - 1; i >= 0; i--) {
-      if (next[i].types.length == 1 && next[i].types.first == type) {
-        next.removeAt(i);
-        _relabelDefaults(next);
-        onChanged(next, layoutConfig);
-        return;
+    for (final s in next) {
+      if (_hasFourWheel(s.types)) {
+        s.motorcycleCapacity = clamped;
       }
     }
+    onChanged(next, layoutConfig);
   }
 
-  void _addMixedSlot() {
-    if (slots.length >= 100 || vehicleTypes.isEmpty) return;
+  void _addDedicatedMotoBay() {
+    if (slots.length >= 100 || !_supportsMoto(vehicleTypes)) return;
+    final motoType = vehicleTypes.firstWhere(_isMoto);
     final next = _cloneSlots()
       ..add(
         EditableSlotItem(
           label: 'Slot ${slots.length + 1}',
-          types: List<String>.from(vehicleTypes),
+          types: [motoType],
           rotation: layoutConfig.defaultRotation,
+          motorcycleCapacity: 1,
         ),
       );
     onChanged(next, layoutConfig);
@@ -84,9 +119,11 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
 
   void _makeAllAnyType() {
     if (vehicleTypes.isEmpty) return;
+    final cap = _hasFourWheel(vehicleTypes) ? motorcyclesPerCarSlot.clamp(1, 4) : 1;
     final next = _cloneSlots();
     for (final s in next) {
       s.types = List<String>.from(vehicleTypes);
+      s.motorcycleCapacity = cap;
     }
     onChanged(next, layoutConfig);
   }
@@ -101,16 +138,17 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
     onChanged(next, nextConfig);
   }
 
-  List<EditableSlotItem> _cloneSlots() {
-    return slots
-        .map(
-          (s) => EditableSlotItem(
-            label: s.label,
-            types: List<String>.from(s.types),
-            rotation: s.rotation,
-          ),
-        )
-        .toList();
+  Map<String, int> _effectiveCapacityByType() {
+    final totals = <String, int>{};
+    for (final t in vehicleTypes) {
+      totals[t] = 0;
+    }
+    for (final s in slots) {
+      for (final t in s.types) {
+        totals[t] = (totals[t] ?? 0) + (_isMoto(t) ? s.motorcycleCapacity.clamp(1, 6) : 1);
+      }
+    }
+    return totals;
   }
 
   Future<void> _openSlotEditor(BuildContext context, int index) async {
@@ -118,6 +156,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
     final labelCtrl = TextEditingController(text: current.label);
     var selectedTypes = List<String>.from(current.types);
     var rotation = current.rotation;
+    var motoCap = current.motorcycleCapacity.clamp(1, 6);
 
     await showModalBottomSheet<void>(
       context: context,
@@ -127,6 +166,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             final theme = Theme.of(ctx);
+            final supportsMoto = _supportsMoto(selectedTypes);
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -192,11 +232,60 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                             } else if (selectedTypes.length > 1) {
                               selectedTypes.remove(type);
                             }
+                            if (!_hasFourWheel(selectedTypes) && motoCap == motorcyclesPerCarSlot) {
+                              motoCap = 1;
+                            } else if (_hasFourWheel(selectedTypes) && motoCap < motorcyclesPerCarSlot) {
+                              motoCap = motorcyclesPerCarSlot;
+                            }
                           });
                         },
                       );
                     }).toList(growable: false),
                   ),
+                  if (supportsMoto) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Motorcycles in This Bay',
+                                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              Text(
+                                _hasFourWheel(selectedTypes)
+                                    ? 'Fits 1 4-wheeler OR up to $motoCap motorcycle(s)'
+                                    : 'Dedicated bay fitting $motoCap motorcycle(s)',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton.outlined(
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 16,
+                          onPressed: motoCap > 1 ? () => setSheetState(() => motoCap--) : null,
+                          icon: const Icon(Icons.remove),
+                        ),
+                        SizedBox(
+                          width: 30,
+                          child: Text(
+                            '$motoCap',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                          ),
+                        ),
+                        IconButton.filled(
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 16,
+                          onPressed: motoCap < 6 ? () => setSheetState(() => motoCap++) : null,
+                          icon: const Icon(Icons.add),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Text(
                     'Bay Orientation',
@@ -233,6 +322,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                                       : labelCtrl.text.trim();
                                   item.types = selectedTypes;
                                   item.rotation = rotation;
+                                  item.motorcycleCapacity = motoCap;
                                   next.insert(index - 1, item);
                                   _relabelDefaults(next);
                                   onChanged(next, layoutConfig);
@@ -255,6 +345,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                                       : labelCtrl.text.trim();
                                   item.types = selectedTypes;
                                   item.rotation = rotation;
+                                  item.motorcycleCapacity = motoCap;
                                   next.insert(index + 1, item);
                                   _relabelDefaults(next);
                                   onChanged(next, layoutConfig);
@@ -278,6 +369,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                             : labelCtrl.text.trim();
                         next[index].types = selectedTypes;
                         next[index].rotation = rotation;
+                        next[index].motorcycleCapacity = motoCap;
                         onChanged(next, layoutConfig);
                         Navigator.pop(ctx);
                       },
@@ -313,11 +405,21 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
     return slot.types.isNotEmpty ? slot.types.first : 'Any';
   }
 
+  String _motoCapLabel(EditableSlotItem slot) {
+    if (!_supportsMoto(slot.types)) return '';
+    final cap = slot.motorcycleCapacity.clamp(1, 6);
+    if (_hasFourWheel(slot.types)) {
+      return '1 4W or $cap Moto';
+    }
+    return cap > 1 ? 'Fits $cap Moto' : '1 Moto';
+  }
+
   Widget _buildBayTile(BuildContext context, int index, {bool fillGrid = false}) {
     final slot = slots[index];
     final accent = _bayColor(slot);
     final isHorizontal = slot.rotation == 90;
     final isAngled = slot.rotation == 45;
+    final motoLabel = _motoCapLabel(slot);
 
     Widget content = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -350,15 +452,17 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (slot.rotation != layoutConfig.defaultRotation) ...[
+        if (motoLabel.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
-            '${slot.rotation.toInt()}°',
+            motoLabel,
             style: const TextStyle(
-              color: Color(0xFFFBBF24),
-              fontSize: 9,
+              color: Color(0xFF67E8F9),
+              fontSize: 9.5,
               fontWeight: FontWeight.w800,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ],
@@ -376,8 +480,8 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       onTap: () => _openSlotEditor(context, index),
       child: Container(
-        width: fillGrid ? null : (isHorizontal ? 132 : 92),
-        height: isHorizontal ? 62 : 80,
+        width: fillGrid ? null : (isHorizontal ? 140 : 102),
+        height: isHorizontal ? 68 : 84,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: accent.withValues(alpha: 0.16),
@@ -457,16 +561,17 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final half = (slots.length / 2).ceil();
+    final capacities = _effectiveCapacityByType();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Step 1: Simple live per-vehicle-type slot counters
+        // Step 1: Total Physical Slots & Motorcycle Equivalency per 4-Wheel Bay
         Row(
           children: [
             Expanded(
               child: Text(
-                'Slots by Vehicle Type',
+                'Total Slots & Shared Capacity',
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
@@ -482,74 +587,183 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        ...vehicleTypes.map((type) {
-          final count = _countForType(type);
-          return Container(
+
+        // Total Physical Bays Counter
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Total Physical Slots (Bays)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                    Text(
+                      'Full-size parking bays in your space',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton.outlined(
+                visualDensity: VisualDensity.compact,
+                iconSize: 16,
+                onPressed: slots.length > 1 ? () => _setTotalSlots(slots.length - 1) : null,
+                icon: const Icon(Icons.remove),
+              ),
+              SizedBox(
+                width: 36,
+                child: Text(
+                  '${slots.length}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                ),
+              ),
+              IconButton.filled(
+                visualDensity: VisualDensity.compact,
+                iconSize: 16,
+                onPressed: slots.length < 100 ? () => _setTotalSlots(slots.length + 1) : null,
+                icon: const Icon(Icons.add),
+              ),
+            ],
+          ),
+        ),
+
+        // Motorcycles per 4-Wheel Bay Counter
+        if (_lotSupportsBoth)
+          Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLowest,
+              color: const Color(0xFF06B6D4).withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
+              border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.45)),
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    type,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Motorcycles per Car / SUV / Van Bay',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                      ),
+                      Text(
+                        'How many motorcycles share 1 empty 4-wheel bay',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ],
                   ),
                 ),
                 IconButton.outlined(
                   visualDensity: VisualDensity.compact,
                   iconSize: 16,
-                  onPressed: count > 0 && slots.length > 1 ? () => _removeSlotOfType(type) : null,
+                  onPressed: motorcyclesPerCarSlot > 1
+                      ? () => _setMotorcyclesPerCarSlot(motorcyclesPerCarSlot - 1)
+                      : null,
                   icon: const Icon(Icons.remove),
                 ),
                 SizedBox(
                   width: 34,
                   child: Text(
-                    '$count',
+                    '$motorcyclesPerCarSlot',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      color: Color(0xFF0891B2),
+                    ),
                   ),
                 ),
                 IconButton.filled(
                   visualDensity: VisualDensity.compact,
                   iconSize: 16,
-                  onPressed: slots.length < 100 ? () => _addSlotOfType(type) : null,
+                  onPressed: motorcyclesPerCarSlot < 4
+                      ? () => _setMotorcyclesPerCarSlot(motorcyclesPerCarSlot + 1)
+                      : null,
                   icon: const Icon(Icons.add),
                 ),
               ],
             ),
-          );
-        }),
-        if (vehicleTypes.length > 1) ...[
-          Row(
+          ),
+
+        // Live Effective Capacity Banner
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF10B981).withValues(alpha: 0.09),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_mixedCount > 0)
-                Expanded(
-                  child: Text(
-                    '+ $_mixedCount multi-type bay(s)',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
-              TextButton.icon(
-                onPressed: _addMixedSlot,
-                icon: const Icon(Icons.add_circle_outline, size: 15),
-                label: const Text('Add Multi-Type Bay', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              const Text(
+                'Effective Capacity',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF047857),
+                ),
               ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: capacities.entries.map((entry) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                    ),
+                    child: Text(
+                      '${entry.key}: up to ${entry.value}',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                    ),
+                  );
+                }).toList(growable: false),
+              ),
+              if (_lotSupportsBoth) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '1 empty bay fits either 1 four-wheeler OR up to $motorcyclesPerCarSlot motorcycles simultaneously.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
-        ],
-        const SizedBox(height: 12),
+        ),
+
+        if (_lotSupportsBoth)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _addDedicatedMotoBay,
+              icon: const Icon(Icons.two_wheeler_outlined, size: 16),
+              label: const Text('Add Dedicated Moto-Only Bay', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            ),
+          ),
+
+        const SizedBox(height: 8),
 
         // Step 2: Layout, Orientation & Entrance Controls
         Text(
@@ -572,7 +786,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
             selected: {layoutConfig.layout},
             onSelectionChanged: (sel) {
               if (sel.isNotEmpty) {
-                onChanged(slots, layoutConfig.copyWith(layout: sel.first));
+                onChanged(_cloneSlots(), layoutConfig.copyWith(layout: sel.first));
               }
             },
           ),
@@ -591,7 +805,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                     label: Text('$c'),
                     selected: active,
                     visualDensity: VisualDensity.compact,
-                    onSelected: (_) => onChanged(slots, layoutConfig.copyWith(columns: c)),
+                    onSelected: (_) => onChanged(_cloneSlots(), layoutConfig.copyWith(columns: c)),
                   ),
                 );
               }),
@@ -637,7 +851,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                 selected: {layoutConfig.entrance},
                 onSelectionChanged: (sel) {
                   if (sel.isNotEmpty) {
-                    onChanged(slots, layoutConfig.copyWith(entrance: sel.first));
+                    onChanged(_cloneSlots(), layoutConfig.copyWith(entrance: sel.first));
                   }
                 },
               ),
@@ -658,13 +872,13 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              const Row(
                 children: [
-                  const Icon(Icons.touch_app_outlined, size: 15, color: Color(0xFF38BDF8)),
-                  const SizedBox(width: 6),
-                  const Expanded(
+                  Icon(Icons.touch_app_outlined, size: 15, color: Color(0xFF38BDF8)),
+                  SizedBox(width: 6),
+                  Expanded(
                     child: Text(
-                      'Tap any bay to edit label, type, angle, or order',
+                      'Tap any bay to edit label, types, moto capacity, angle, or order',
                       style: TextStyle(
                         color: Color(0xFFBAE6FD),
                         fontSize: 11.5,
@@ -696,7 +910,7 @@ class OwnerSlotLayoutEditor extends StatelessWidget {
                               crossAxisCount: layoutConfig.columns.clamp(2, 4),
                               mainAxisSpacing: 8,
                               crossAxisSpacing: 8,
-                              childAspectRatio: layoutConfig.orientation == 'horizontal' ? 1.8 : 1.15,
+                              childAspectRatio: layoutConfig.orientation == 'horizontal' ? 1.7 : 1.1,
                             ),
                             itemBuilder: (ctx, i) => _buildBayTile(ctx, i, fillGrid: true),
                           )

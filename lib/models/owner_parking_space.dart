@@ -9,6 +9,7 @@ class OwnerParkingSlot {
     required this.supportedVehicleTypes,
     required this.isActive,
     this.layoutRotation = 0,
+    this.motorcycleCapacity = 3,
   });
 
   final int id;
@@ -17,21 +18,27 @@ class OwnerParkingSlot {
   final List<String> supportedVehicleTypes;
   final bool isActive;
   final double layoutRotation;
+  final int motorcycleCapacity;
 
   factory OwnerParkingSlot.fromJson(Map<String, dynamic> json) {
     final rotRaw = json['layout_rotation'];
     final rot = rotRaw is num
         ? rotRaw.toDouble()
         : (double.tryParse(rotRaw?.toString() ?? '') ?? 0);
+    final types = OwnerParkingSpace.stringList(
+      json['supported_vehicle_types'],
+    );
+    final hasFourWheel = types.any((t) => !t.toLowerCase().contains('motorcycle'));
+    final defaultMotoCap = hasFourWheel ? 3 : 1;
+    final parsedMotoCap = OwnerParkingSpace.integer(json['motorcycle_capacity'], defaultMotoCap);
     return OwnerParkingSlot(
       id: OwnerParkingSpace.integer(json['id']),
       number: OwnerParkingSpace.integer(json['slot_number']),
       label: json['slot_label']?.toString() ?? 'Slot',
-      supportedVehicleTypes: OwnerParkingSpace.stringList(
-        json['supported_vehicle_types'],
-      ),
+      supportedVehicleTypes: types,
       isActive: json['is_active'] == true,
       layoutRotation: rot,
+      motorcycleCapacity: parsedMotoCap < 1 ? defaultMotoCap : parsedMotoCap,
     );
   }
 }
@@ -60,6 +67,7 @@ class OwnerParkingSpace {
     this.overstayGraceMinutes = 30,
     this.abandonedAfterHours = 24,
     this.totalSlots = 0,
+    this.motorcyclesPerCarSlot = 3,
     this.layoutConfig = const ParkingLayoutConfig(),
     this.slotCountsByVehicleType = const {},
     this.hourlyRate,
@@ -95,6 +103,7 @@ class OwnerParkingSpace {
   final int overstayGraceMinutes;
   final int abandonedAfterHours;
   final int totalSlots;
+  final int motorcyclesPerCarSlot;
   final ParkingLayoutConfig layoutConfig;
   final Map<String, int> slotCountsByVehicleType;
   final double? hourlyRate;
@@ -133,6 +142,7 @@ class OwnerParkingSpace {
       overstayGraceMinutes: _integer(json['overstay_grace_minutes'], 30),
       abandonedAfterHours: _integer(json['abandoned_after_hours'], 24),
       totalSlots: _integer(json['total_slots']),
+      motorcyclesPerCarSlot: _integer(json['motorcycles_per_car_slot'], 3).clamp(1, 4),
       layoutConfig: ParkingLayoutConfig.fromJson(json['layout_config']),
       slotCountsByVehicleType: _intMap(json['slot_counts_by_vehicle_type']),
       hourlyRate: _decimal(json['hourly_rate']),
