@@ -75,7 +75,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _showPassword = false;
   bool _showConfirmation = false;
   bool _isLoading = false;
-  String? _errorMessage;
 
   String get _role =>
       _userSubtype == 'parking_provider' ? 'parking_owner' : 'driver';
@@ -101,7 +100,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (image != null && mounted) {
       setState(() {
         onPicked(image);
-        _errorMessage = null;
       });
       if (onQualityChecked != null) {
         final bytes = await image.readAsBytes();
@@ -122,7 +120,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   void _focusInvalidField(GlobalKey key, FocusNode focusNode, String message) {
-    setState(() => _errorMessage = message);
     final ctx = key.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
@@ -182,9 +179,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           return;
         }
       }
-      setState(
-        () => _errorMessage =
-            'Please check the highlighted red fields before continuing.',
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Check Highlighted Fields',
+        message: 'Please review the highlighted red fields before continuing.',
       );
       return;
     }
@@ -198,8 +196,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final missingMessage = _missingDocumentMessage();
     if (missingMessage != null) {
-      setState(() => _errorMessage = missingMessage);
-      await AppErrorDialog.show(
+      await AppErrorDialog.showWarning(
         context,
         title: 'Missing Required Document',
         message: missingMessage,
@@ -209,7 +206,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
     });
 
     try {
@@ -266,7 +262,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
     } catch (error) {
       if (mounted) {
-        setState(() => _errorMessage = error.toString());
         await AppErrorDialog.show(
           context,
           title: 'Registration Error',
@@ -475,7 +470,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   onChanged: (value) {
                     setState(() {
                       _selectedGovernmentIdType = value;
-                      _errorMessage = null;
                     });
                   },
                   validator: (value) {
@@ -739,29 +733,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
               ],
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.error_outline, color: colors.onErrorContainer),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(color: colors.onErrorContainer),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: _isLoading ? null : _register,
@@ -800,7 +771,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           : () {
               setState(() {
                 _userSubtype = value;
-                _errorMessage = null;
               });
             },
       borderRadius: BorderRadius.circular(10),

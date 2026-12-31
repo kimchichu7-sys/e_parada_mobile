@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../config/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/push_notification_handler.dart';
 import '../widgets/app_error_dialog.dart';
@@ -24,7 +23,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _showPassword = false;
-  String? _errorMessage;
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) {
@@ -38,7 +36,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
     });
 
     try {
@@ -59,12 +56,10 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (error) {
       if (mounted) {
-        final msg = error.toString();
-        setState(() => _errorMessage = msg);
         await AppErrorDialog.show(
           context,
           title: 'Sign-In Failed',
-          message: msg,
+          message: error.toString(),
         );
       }
     } finally {
@@ -73,10 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _openServerSettings() async {
-    final changed = await ServerConnectionDialog.show(context);
-    if (changed == true && mounted) {
-      setState(() => _errorMessage = null);
-    }
+    await ServerConnectionDialog.show(context);
   }
 
   @override
@@ -88,8 +80,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
     final orientation = MediaQuery.orientationOf(context);
     final isLandscape = orientation == Orientation.landscape;
 
@@ -200,52 +190,6 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Text('Forgot password?'),
             ),
           ),
-          if (_errorMessage != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.errorContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _errorMessage!,
-                    style: TextStyle(color: colors.onErrorContainer),
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: _openServerSettings,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.settings_suggest_rounded,
-                          size: 16,
-                          color: colors.primary,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Change Server Address (${ApiConfig.baseUrl})',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.primary,
-                              decoration: TextDecoration.underline,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,

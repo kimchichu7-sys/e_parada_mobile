@@ -57,7 +57,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
   int _abandonedHours = 24;
   bool _locating = false;
   bool _saving = false;
-  String? _errorMessage;
 
   @override
   void initState() {
@@ -152,7 +151,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
   Future<void> _useCurrentLocation() async {
     setState(() {
       _locating = true;
-      _errorMessage = null;
     });
 
     try {
@@ -180,7 +178,13 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
         _mapController.move(location, 17);
       } catch (_) {}
     } catch (error) {
-      if (mounted) setState(() => _errorMessage = error.toString());
+      if (mounted) {
+        await AppErrorDialog.showWarning(
+          context,
+          title: 'Location Warning',
+          message: error.toString(),
+        );
+      }
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -202,7 +206,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
     final added = selected.take(remaining).toList();
     setState(() {
       _images.addAll(added);
-      _errorMessage = null;
     });
 
     if (selected.length > remaining) {
@@ -307,28 +310,42 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Incomplete Space Details',
+        message: 'Please fill in all required highlighted fields before submitting.',
+      );
+      return;
+    }
 
     if (_location == null) {
-      setState(() => _errorMessage = 'Choose the exact location on the map.');
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Location Required',
+        message: 'Choose the exact parking space location on the map.',
+      );
       return;
     }
     if (!widget.isEditing && _images.isEmpty) {
-      setState(
-        () => _errorMessage = 'Upload at least one parking-space image.',
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Photo Required',
+        message: 'Upload at least one parking-space image before submitting.',
       );
       return;
     }
     if (!_open24Hours && _openingTime == _closingTime) {
-      setState(() {
-        _errorMessage = 'Opening and closing times must be different.';
-      });
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Invalid Operating Hours',
+        message: 'Opening and closing times must be different.',
+      );
       return;
     }
 
     setState(() {
       _saving = true;
-      _errorMessage = null;
     });
 
     try {
@@ -390,7 +407,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
             .toString()
             .replaceFirst('ApiException: ', '')
             .replaceFirst('Exception: ', '');
-        setState(() => _errorMessage = cleanMsg);
         await AppErrorDialog.show(
           context,
           title: 'Unable to Save Parking Space',
@@ -420,16 +436,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-              if (_errorMessage != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _Notice(
-                    icon: Icons.error_outline,
-                    color: colors.error,
-                    title: 'Submission Error',
-                    message: _errorMessage!,
-                  ),
-                ),
               if (widget.space?.approvalStatus == 'rejected' &&
                   widget.space?.adminNotes?.isNotEmpty == true)
                 _Notice(
@@ -947,13 +953,6 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
                     ? 'Saving changes returns this space to pending review. Existing reservations are kept.'
                     : 'The space becomes visible to drivers only after an administrator approves it and sets the rates.',
               ),
-              if (_errorMessage != null)
-                _Notice(
-                  icon: Icons.error_outline,
-                  color: colors.error,
-                  title: 'Could not save',
-                  message: _errorMessage!,
-                ),
               const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,

@@ -59,7 +59,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
   bool _loading = true;
   bool _checking = false;
   bool _submitting = false;
-  String? _error;
 
   @override
   void initState() {
@@ -259,7 +258,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
           : error.toString();
       setState(() {
         _draftRestored = hasOfflineDraft;
-        _error = msg;
         _loading = false;
       });
       AppErrorDialog.showWarning(
@@ -312,7 +310,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       setState(() {
         _availability = null;
         _slot = null;
-        _error = fullMsg;
       });
       if (showPopup && mounted) {
         await AppErrorDialog.showWarning(
@@ -326,7 +323,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
 
     setState(() {
       _checking = true;
-      _error = null;
       _slot = null;
     });
 
@@ -361,7 +357,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
           '${error.toString()} (Your booking progress has been saved as a draft.)';
       setState(() {
         _availability = null;
-        _error = msg;
       });
       if (showPopup) {
         await AppErrorDialog.showWarning(
@@ -803,14 +798,6 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                       _checking ? 'Checking...' : 'Check availability',
                     ),
                   ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    _MessageCard(
-                      icon: Icons.warning_amber_rounded,
-                      message: _error!,
-                      isWarning: true,
-                    ),
-                  ],
                   if (_availability != null) ...[
                     const SizedBox(height: 16),
                     VisualParkingGrid(
@@ -956,50 +943,22 @@ class _MessageCard extends StatelessWidget {
   const _MessageCard({
     required this.icon,
     required this.message,
-    this.isWarning = false,
   });
 
   final IconData icon;
   final String message;
-  final bool isWarning;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = const Color(0xFFD97706);
-
     return Card(
-      color: isWarning
-          ? (isDark
-              ? accent.withValues(alpha: 0.16)
-              : const Color(0xFFFFFBEB))
-          : null,
-      shape: isWarning
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: accent.withValues(alpha: 0.45)),
-            )
-          : null,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: isWarning ? accent : null),
+            Icon(icon),
             const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  fontWeight: isWarning ? FontWeight.w600 : FontWeight.normal,
-                  color: isWarning
-                      ? (isDark
-                          ? const Color(0xFFFDE68A)
-                          : const Color(0xFF92400E))
-                      : null,
-                ),
-              ),
-            ),
+            Expanded(child: Text(message)),
           ],
         ),
       ),
