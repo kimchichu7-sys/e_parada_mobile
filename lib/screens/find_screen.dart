@@ -2262,7 +2262,9 @@ class _RichParkingMapPin extends StatelessWidget {
 
     final bgColor = isSelected ? const Color(0xFFFFDE70) : const Color(0xFF173B64);
     final fgColor = isSelected ? const Color(0xFF173B64) : Colors.white;
-    final borderColor = isSelected ? const Color(0xFF173B64) : Colors.white;
+    final borderColor = isSelected
+        ? Colors.white
+        : Colors.white.withValues(alpha: 0.92);
     final priceText = price <= 0
         ? 'Free'
         : (price % 1 == 0 ? '₱${price.toInt()}' : '₱${price.toStringAsFixed(0)}');
@@ -2273,16 +2275,18 @@ class _RichParkingMapPin extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: borderColor, width: isSelected ? 2.2 : 1.6),
-              boxShadow: const [
+              border: Border.all(color: borderColor, width: isSelected ? 2.0 : 1.5),
+              boxShadow: [
                 BoxShadow(
-                  color: Colors.black38,
-                  blurRadius: 6,
-                  offset: Offset(0, 2),
+                  color: const Color(0xFF0F172A).withValues(
+                    alpha: isSelected ? 0.30 : 0.28,
+                  ),
+                  blurRadius: isSelected ? 12 : 9,
+                  offset: Offset(0, isSelected ? 4 : 3),
                 ),
               ],
             ),
@@ -2293,43 +2297,46 @@ class _RichParkingMapPin extends StatelessWidget {
                   priceText,
                   style: TextStyle(
                     color: fgColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: -0.2,
                   ),
                 ),
-                const SizedBox(width: 4),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  width: 1,
+                  height: 12,
+                  color: fgColor.withValues(alpha: 0.28),
+                ),
                 if (hasMoto) ...[
-                  Icon(Icons.two_wheeler_rounded, size: 13, color: isSelected ? const Color(0xFF173B64) : const Color(0xFFFFDE70)),
-                  if (motoOpen != null && motoOpen > 0) ...[
-                    const SizedBox(width: 1),
+                  Icon(Icons.two_wheeler_rounded, size: 14, color: fgColor),
+                  if (motoOpen != null && motoOpen > 0 && !hasCar && !hasVan) ...[
+                    const SizedBox(width: 2),
                     Text(
                       '$motoOpen',
                       style: TextStyle(
-                        color: isSelected ? const Color(0xFF173B64) : const Color(0xFFFFDE70),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
+                        color: fgColor,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
                 ],
                 if (hasCar) ...[
-                  const SizedBox(width: 3),
-                  Icon(Icons.directions_car_rounded, size: 13, color: fgColor),
+                  if (hasMoto) const SizedBox(width: 4),
+                  Icon(Icons.directions_car_rounded, size: 13.5, color: fgColor),
                 ],
                 if (hasVan) ...[
-                  const SizedBox(width: 2),
-                  Icon(Icons.airport_shuttle_rounded, size: 12, color: fgColor),
+                  if (hasMoto || hasCar) const SizedBox(width: 4),
+                  Icon(Icons.airport_shuttle_rounded, size: 14, color: fgColor),
                 ],
-                if (!hasMoto && !hasCar && !hasVan) ...[
-                  const SizedBox(width: 2),
-                  Icon(Icons.local_parking_rounded, size: 13, color: fgColor),
-                ],
+                if (!hasMoto && !hasCar && !hasVan)
+                  Icon(Icons.local_parking_rounded, size: 13.5, color: fgColor),
               ],
             ),
           ),
           CustomPaint(
-            size: const Size(12, 6),
+            size: const Size(11, 6),
             painter: _PinTipPainter(color: bgColor),
           ),
         ],
