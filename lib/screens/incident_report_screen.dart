@@ -5,6 +5,7 @@ import '../models/driver_reservation.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
 import '../services/reservation_service.dart';
+import '../widgets/app_error_dialog.dart';
 
 class IncidentReportScreen extends StatefulWidget {
   const IncidentReportScreen({
@@ -55,6 +56,16 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   ];
 
   static const _severities = ['Low', 'Medium', 'High', 'Critical'];
+
+  bool get _isSystemOrGeneralReport =>
+      _category == 'System Issue / Technical Bug' ||
+      _category == 'Other Platform Concern';
+
+  String get _apiCategory {
+    if (_category == 'System Issue / Technical Bug') return 'system_bug';
+    if (_category == 'Other Platform Concern') return 'other';
+    return 'incident_report';
+  }
 
   @override
   void initState() {
@@ -179,20 +190,24 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     String? notifiedSpaceName;
     try {
       final token = await AuthService.requireToken();
+      final isSystemOrGeneral = _isSystemOrGeneralReport;
       final response = await ApiClient.postJson(
         'support-requests',
         headers: AuthService.bearerHeaders(token),
         body: {
-          'category': 'incident_report',
+          'category': _apiCategory,
           'subject': _category,
           'severity': _severity,
-          if (_selectedParkingSpaceId != null)
+          if (!isSystemOrGeneral && _selectedParkingSpaceId != null)
             'parking_space_id': _selectedParkingSpaceId,
-          if (_selectedReservationId != null)
+          if (!isSystemOrGeneral && _selectedReservationId != null)
             'reservation_id': _selectedReservationId,
-          'parking_space': _spaceController.text.trim(),
-          'reservation_reference': _referenceController.text.trim(),
-          'plate_number': _plateController.text.trim(),
+          if (!isSystemOrGeneral && _spaceController.text.trim().isNotEmpty)
+            'parking_space': _spaceController.text.trim(),
+          if (!isSystemOrGeneral && _referenceController.text.trim().isNotEmpty)
+            'reservation_reference': _referenceController.text.trim(),
+          if (!isSystemOrGeneral && _plateController.text.trim().isNotEmpty)
+            'plate_number': _plateController.text.trim(),
           'message': _descriptionController.text.trim(),
         },
       );
@@ -205,11 +220,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to submit incident report: $error'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Submit Report',
+        message: error.toString(),
       );
       return;
     }
@@ -276,7 +290,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
               Navigator.pop(dialogContext);
               Navigator.pop(context);
             },
-            child: const Text('Return to Profile'),
+            child: const Text('Done'),
           ),
         ],
       ),
@@ -375,136 +389,139 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
               ),
               const SizedBox(height: 18),
 
-              // Reservation Link Dropdown (auto-notifies exact Parking Space Owner)
-              if (_recentReservations.isNotEmpty) ...[
-                const Text(
-                  'Related Reservation (Notifies Space Owner)',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int?>(
-                  initialValue: _recentReservations.any((r) => r.id == _selectedReservationId)
-                      ? _selectedReservationId
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.bookmark_border_rounded),
+              // Parking / Reservation fields — only shown for parking-related incidents (hidden for System Bugs / General Platform issues)
+              if (!_isSystemOrGeneralReport) ...[
+                // Reservation Link Dropdown (auto-notifies exact Parking Space Owner)
+                if (_recentReservations.isNotEmpty) ...[
+                  const Text(
+                    'Related Reservation (Notifies Space Owner)',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('None / Choose parking space manually'),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    initialValue: _recentReservations.any((r) => r.id == _selectedReservationId)
+                        ? _selectedReservationId
+                        : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.bookmark_border_rounded),
                     ),
-                    ..._recentReservations.map(
-                      (r) => DropdownMenuItem<int?>(
-                        value: r.id,
-                        child: Text(
-                          '${r.backupReference} — ${r.parkingSpaceName} (${r.reservationDate})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('None / Choose parking space manually'),
                       ),
-                    ),
-                  ],
-                  onChanged: _onReservationSelected,
-                ),
-                const SizedBox(height: 18),
-              ],
-
-              // Parking Space Picker Dropdown
-              if (_parkingSpaces.isNotEmpty) ...[
-                const Text(
-                  'Parking Space *',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int?>(
-                  initialValue: _parkingSpaces.any((s) => s['id'] == _selectedParkingSpaceId)
-                      ? _selectedParkingSpaceId
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.local_parking_rounded),
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('General / Select a parking space'),
-                    ),
-                    ..._parkingSpaces.map(
-                      (s) => DropdownMenuItem<int?>(
-                        value: s['id'] as int,
-                        child: Text(
-                          s['name'].toString(),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: _onSpaceSelected,
-                ),
-                const SizedBox(height: 18),
-              ] else ...[
-                // Fallback Space / Location text field
-                const Text(
-                  'Parking Space / Location',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _spaceController,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. NU Laguna Parking Bay or Street Address',
-                    prefixIcon: Icon(Icons.local_parking_rounded),
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ],
-
-              // Reservation Reference & Vehicle Plate
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Reservation Ref (if any)',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _referenceController,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. EP-10293847',
-                            prefixIcon: Icon(Icons.confirmation_number_outlined),
+                      ..._recentReservations.map(
+                        (r) => DropdownMenuItem<int?>(
+                          value: r.id,
+                          child: Text(
+                            '${r.backupReference} — ${r.parkingSpaceName} (${r.reservationDate})',
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
+                    onChanged: _onReservationSelected,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Vehicle Plate (if any)',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _plateController,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. ABC 1234 or ABC 123',
-                            prefixIcon: Icon(Icons.directions_car_outlined),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  const SizedBox(height: 18),
                 ],
-              ),
-              const SizedBox(height: 18),
+
+                // Parking Space Picker Dropdown
+                if (_parkingSpaces.isNotEmpty) ...[
+                  const Text(
+                    'Parking Space *',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    initialValue: _parkingSpaces.any((s) => s['id'] == _selectedParkingSpaceId)
+                        ? _selectedParkingSpaceId
+                        : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.local_parking_rounded),
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('General / Select a parking space'),
+                      ),
+                      ..._parkingSpaces.map(
+                        (s) => DropdownMenuItem<int?>(
+                          value: s['id'] as int,
+                          child: Text(
+                            s['name'].toString(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: _onSpaceSelected,
+                  ),
+                  const SizedBox(height: 18),
+                ] else ...[
+                  // Fallback Space / Location text field
+                  const Text(
+                    'Parking Space / Location',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _spaceController,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. NU Laguna Parking Bay or Street Address',
+                      prefixIcon: Icon(Icons.local_parking_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+
+                // Reservation Reference & Vehicle Plate
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Reservation Ref (if any)',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _referenceController,
+                            decoration: const InputDecoration(
+                              hintText: 'e.g. EP-10293847',
+                              prefixIcon: Icon(Icons.confirmation_number_outlined),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Vehicle Plate (if any)',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _plateController,
+                            decoration: const InputDecoration(
+                              hintText: 'e.g. ABC 1234 or ABC 123',
+                              prefixIcon: Icon(Icons.directions_car_outlined),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+              ],
 
               // Description
               const Text(
@@ -522,16 +539,20 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                   }
                   return null;
                 },
-                decoration: const InputDecoration(
-                  hintText: 'Describe the incident, spatial mismatch, vehicle obstruction, or damage clearly...',
+                decoration: InputDecoration(
+                  hintText: _isSystemOrGeneralReport
+                      ? 'Describe the technical bug, which screen it occurred on, and steps to reproduce...'
+                      : 'Describe the incident, spatial mismatch, vehicle obstruction, or damage clearly...',
                 ),
               ),
               const SizedBox(height: 14),
 
               // Photo Attachment
-              const Text(
-                'Photo Evidence / Attachment',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              Text(
+                _isSystemOrGeneralReport
+                    ? 'Screenshot / Attachment (Optional)'
+                    : 'Photo Evidence / Attachment',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
