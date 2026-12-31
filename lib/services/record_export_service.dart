@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../utils/web_file_download.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 
@@ -48,6 +50,19 @@ class RecordExportService {
       endDate: endDate,
       supportRequestId: supportRequestId,
     );
+    if (kIsWeb) {
+      final opened = await openUrlOnWeb(signedUrl);
+      if (opened) return;
+      final fallback = await launchUrl(
+        Uri.parse(signedUrl),
+        webOnlyWindowName: '_self',
+      );
+      if (!fallback) {
+        throw const ApiException('Unable to start download in your browser.');
+      }
+      return;
+    }
+
     final uri = Uri.parse(signedUrl);
     final launched = await launchUrl(
       uri,

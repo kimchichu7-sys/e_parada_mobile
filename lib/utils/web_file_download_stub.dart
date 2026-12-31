@@ -5,3 +5,7 @@ Future<bool> triggerWebFileDownload({
 }) async {
   return false;
 }
+
+Future<bool> triggerWebUrlDownload(String url) async {
+  return false;
+}

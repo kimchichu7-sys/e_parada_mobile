@@ -22,3 +22,15 @@ Future<bool> triggerWebFileDownload({
     return false;
   }
 }
+
+Future<bool> triggerWebUrlDownload(String url) async {
+  try {
+    // Same-window navigation is never blocked by iOS/iPadOS Safari popup blockers
+    // after async calls. For Content-Disposition: attachment responses (CSV/PDF),
+    // Safari keeps the SPA open and opens its native Download prompt.
+    html.window.location.assign(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}

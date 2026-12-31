@@ -12,3 +12,7 @@ Future<bool> downloadFileOnWeb({
     mimeType: mimeType,
   );
 }
+
+Future<bool> openUrlOnWeb(String url) {
+  return triggerWebUrlDownload(url);
+}
