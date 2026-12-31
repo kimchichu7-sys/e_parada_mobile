@@ -15,6 +15,9 @@ class AdminUserReview {
     required this.hasIdentityDocumentBack,
     required this.vehiclesCount,
     required this.createdAt,
+    this.isActive = true,
+    this.deactivationReason = '',
+    this.violationsCount = 0,
   });
 
   final int id;
@@ -29,6 +32,9 @@ class AdminUserReview {
   final bool hasIdentityDocumentBack;
   final int vehiclesCount;
   final DateTime? createdAt;
+  final bool isActive;
+  final String deactivationReason;
+  final int violationsCount;
 
   factory AdminUserReview.fromJson(Map<String, dynamic> json) {
     return AdminUserReview(
@@ -44,6 +50,9 @@ class AdminUserReview {
       hasIdentityDocumentBack: json['has_identity_document_back'] == true,
       vehiclesCount: _integer(json['vehicles_count']),
       createdAt: _date(json['created_at']),
+      isActive: json.containsKey('is_active') ? json['is_active'] == true : true,
+      deactivationReason: _text(json['deactivation_reason']),
+      violationsCount: _integer(json['violations_count']),
     );
   }
 }

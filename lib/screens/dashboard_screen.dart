@@ -4,13 +4,19 @@ import '../models/auth_user.dart';
 import '../models/dashboard_summary.dart';
 import '../services/dashboard_service.dart';
 import '../widgets/dashboard_analytics_charts.dart';
-import '../widgets/notification_action_button.dart';
 import '../widgets/eparada_logo.dart';
+import '../widgets/export_records_sheet.dart';
+import '../widgets/notification_action_button.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, required this.user});
+  const DashboardScreen({
+    super.key,
+    required this.user,
+    this.onMetricTap,
+  });
 
   final AuthUser user;
+  final ValueChanged<String>? onMetricTap;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -98,7 +104,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ],
         ),
-        actions: const [NotificationActionButton()],
+        actions: [
+          IconButton(
+            tooltip: 'Download Records (CSV / PDF)',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () => ExportRecordsSheet.show(
+              context,
+              role: widget.user.role,
+            ),
+          ),
+          const NotificationActionButton(),
+        ],
       ),
       body: FutureBuilder<DashboardSummary>(
         future: _future,
@@ -125,19 +141,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 _RoleHeader(user: widget.user, summary: summary),
                 const SizedBox(height: 20),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: summary.metrics.length,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 300,
-                    mainAxisExtent: 146,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                  ),
-                  itemBuilder: (context, index) =>
-                      _MetricCard(metric: summary.metrics[index]),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final crossAxisCount = constraints.maxWidth >= 900 ? 4 : 2;
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: summary.metrics.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisExtent: 146,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                      ),
+                      itemBuilder: (context, index) {
+                        final metric = summary.metrics[index];
+                        return _MetricCard(
+                          metric: metric,
+                          onTap: widget.onMetricTap == null
+                              ? null
+                              : () => widget.onMetricTap!(metric.key),
+                        );
+                      },
+                    );
+                  },
                 ),
+                if (widget.user.isParkingOwner &&
+                    summary.pendingRequests.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  _PendingRequestsCard(
+                    requests: summary.pendingRequests,
+                    onReviewAll: () =>
+                        widget.onMetricTap?.call('reservation_requests'),
+                  ),
+                ],
                 if (widget.user.isParkingOwner || widget.user.isAdmin) ...[
                   const SizedBox(height: 20),
                   DashboardAnalyticsCharts(
@@ -283,9 +320,10 @@ class _MetricPalette {
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.metric});
+  const _MetricCard({required this.metric, this.onTap});
 
   final DashboardMetric metric;
+  final VoidCallback? onTap;
 
   static _MetricPalette _getMetricPalette(String key, bool isDark) {
     final k = key.toLowerCase();
@@ -382,54 +420,76 @@ class _MetricCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = _getMetricPalette(metric.key, isDark);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.bg,
+    return Material(
+      color: palette.bg,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: palette.border, width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: palette.accent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(_metricIcon(metric.key), color: palette.accent, size: 20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: palette.accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        _metricIcon(metric.key),
+                        color: palette.accent,
+                        size: 20,
+                      ),
+                    ),
+                    if (onTap != null)
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 13,
+                        color: palette.accent.withValues(alpha: 0.75),
+                      ),
+                  ],
+                ),
+                Text(
+                  '${metric.value}',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: palette.number,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                Text(
+                  metric.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    height: 1.25,
+                    color: palette.text,
+                  ),
+                ),
+              ],
             ),
-            Text(
-              '${metric.value}',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                color: palette.number,
-                letterSpacing: -0.5,
-              ),
-            ),
-            Text(
-              metric.label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-                height: 1.25,
-                color: palette.text,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -442,6 +502,165 @@ class _MetricCard extends StatelessWidget {
     if (key.contains('space')) return Icons.local_parking_outlined;
     if (key.contains('reservation')) return Icons.event_note_outlined;
     return Icons.insights_outlined;
+  }
+}
+
+class _PendingRequestsCard extends StatelessWidget {
+  const _PendingRequestsCard({
+    required this.requests,
+    required this.onReviewAll,
+  });
+
+  final List<DashboardPendingRequest> requests;
+  final VoidCallback onReviewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF281E09) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? const Color(0xFF854D0E) : const Color(0xFFFDE68A),
+          width: 1.5,
+        ),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.pending_actions_rounded,
+                  color: Color(0xFFD97706),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Incoming Requests (${requests.length})',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                      ),
+                    ),
+                    Text(
+                      'Tap any request to Approve or Reject',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: onReviewAll,
+                child: const Text(
+                  'Review All',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...requests.map((req) {
+            final isMoto = req.vehicleType.toLowerCase().contains('motor');
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  onTap: onReviewAll,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          isMoto
+                              ? Icons.two_wheeler_rounded
+                              : Icons.directions_car_rounded,
+                          color: const Color(0xFFD97706),
+                          size: 22,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${req.driverName} · ${req.parkingSpaceName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${req.slotLabel} • ${req.vehicleType}${req.plateNumber.isNotEmpty ? ' (${req.plateNumber})' : ''} • ${req.schedule}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF16A34A),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            'Review',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
   }
 }
 

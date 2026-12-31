@@ -38,12 +38,14 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     super.dispose();
   }
 
-  bool get _isConfirmed =>
-      _confirmationController.text.trim().toUpperCase() == 'DELETE';
+  bool get _isConfirmed {
+    final text = _confirmationController.text.trim().toUpperCase();
+    return text == 'DEACTIVATE' || text == 'DELETE';
+  }
 
   Future<void> _handleDelete() async {
     if (!_isConfirmed) {
-      setState(() => _errorMessage = 'Please type DELETE in all caps to confirm.');
+      setState(() => _errorMessage = 'Please type DEACTIVATE in all caps to confirm.');
       return;
     }
 
@@ -65,7 +67,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
         const SnackBar(
           backgroundColor: Color(0xFF991B1B),
           content: Text(
-            'Your account and associated personal data have been permanently deleted.',
+            'Your account has been deactivated. Past reservations and violation records remain archived.',
           ),
           duration: Duration(seconds: 4),
         ),
@@ -81,7 +83,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       if (mounted) {
         setState(() {
           _deleting = false;
-          _errorMessage = 'An error occurred while deleting your account. Please check your connection.';
+          _errorMessage = 'An error occurred while deactivating your account. Please check your connection.';
         });
       }
     }
@@ -101,12 +103,12 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
               color: colors.error.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(Icons.delete_forever_rounded, color: colors.error, size: 24),
+            child: Icon(Icons.person_off_rounded, color: colors.error, size: 24),
           ),
           const SizedBox(width: 12),
           const Expanded(
             child: Text(
-              'Delete Account',
+              'Deactivate Account',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
             ),
           ),
@@ -130,7 +132,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Warning: This action is permanent',
+                      'Notice: Account will be marked Inactive',
                       style: TextStyle(
                         color: Color(0xFF991B1B),
                         fontWeight: FontWeight.w800,
@@ -139,7 +141,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'All your personal data, registered vehicles, active parking bookings, receipts, and saved preferences will be permanently wiped from the E-Parada system.',
+                      'You will be logged out and unable to sign in again until an administrator reactivates your account. Past bookings, payments, and violation records remain preserved for audit integrity.',
                       style: TextStyle(color: Color(0xFF7F1D1D), fontSize: 14, height: 1.4),
                     ),
                   ],
@@ -173,7 +175,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
               ),
               const SizedBox(height: 14),
               const Text(
-                'Type DELETE below to confirm permanent deletion:',
+                'Type DEACTIVATE below to confirm disabling your account:',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
               const SizedBox(height: 6),
@@ -181,7 +183,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                 controller: _confirmationController,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Type DELETE',
+                  hintText: 'Type DEACTIVATE',
                   prefixIcon: const Icon(Icons.edit_note_rounded),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                 ),
@@ -233,8 +235,8 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 )
-              : const Icon(Icons.delete_forever_rounded, size: 18),
-          label: Text(_deleting ? 'Deleting Account...' : 'Permanently Delete'),
+              : const Icon(Icons.person_off_rounded, size: 18),
+          label: Text(_deleting ? 'Deactivating...' : 'Deactivate Account'),
         ),
       ],
     );

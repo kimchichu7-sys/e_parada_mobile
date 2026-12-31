@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/dashboard_summary.dart';
@@ -13,41 +15,53 @@ class DashboardAnalyticsCharts extends StatefulWidget {
   final bool isOwnerOrAdmin;
 
   @override
-  State<DashboardAnalyticsCharts> createState() => _DashboardAnalyticsChartsState();
+  State<DashboardAnalyticsCharts> createState() =>
+      _DashboardAnalyticsChartsState();
 }
 
 class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
-  int _selectedDayIndex = 6; // Default to today / latest day
-
-  static const List<String> _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  static const List<double> _dailyRevenue = [1250.0, 1840.0, 2100.0, 1950.0, 3200.0, 4150.0, 3800.0];
-  static const List<int> _dailyBookings = [12, 19, 22, 20, 34, 45, 41];
-
-  static const List<Map<String, dynamic>> _peakHours = [
-    {'time': '08:00 - 11:00', 'label': 'Morning Peak', 'pct': 0.85, 'color': Color(0xFFF59E0B)},
-    {'time': '11:00 - 14:00', 'label': 'Midday Lunch', 'pct': 0.95, 'color': Color(0xFFEF4444)},
-    {'time': '14:00 - 17:00', 'label': 'Afternoon', 'pct': 0.70, 'color': Color(0xFF3B82F6)},
-    {'time': '17:00 - 20:00', 'label': 'Evening Rush', 'pct': 0.90, 'color': Color(0xFF8B5CF6)},
-    {'time': '20:00 - 08:00', 'label': 'Overnight', 'pct': 0.35, 'color': Color(0xFF64748B)},
-  ];
+  int _selectedDayIndex = 6;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
     final isDark = theme.brightness == Brightness.dark;
 
     if (!widget.isOwnerOrAdmin) {
       return const SizedBox.shrink();
     }
 
-    final maxRevenue = _dailyRevenue.reduce((a, b) => a > b ? a : b);
+    final analytics = widget.summary.analytics;
+    final series = (analytics != null && analytics.dailySeries.isNotEmpty)
+        ? analytics.dailySeries
+        : const [
+            DashboardDayPoint(date: '', label: 'Mon', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Tue', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Wed', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Thu', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Fri', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Sat', revenue: 0, bookings: 0),
+            DashboardDayPoint(date: '', label: 'Sun', revenue: 0, bookings: 0),
+          ];
+
+    final selectedIndex = _selectedDayIndex.clamp(0, series.length - 1);
+    final selectedDay = series[selectedIndex];
+    final maxRevenue = series.fold<double>(
+      1.0,
+      (prev, item) => math.max(prev, item.revenue),
+    );
+    final growth = analytics?.weekGrowthPercent ?? 0.0;
+    final growthPositive = growth >= 0;
+    final growthLabel =
+        '${growthPositive ? '+' : ''}${growth.toStringAsFixed(1)}% vs prev 7d';
+    final breakdown =
+        analytics?.vehicleBreakdown ?? const DashboardVehicleBreakdown();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 7-Day Revenue & Demand Trend Card (Emerald Theme)
+        // 7-Day Live Revenue & Demand Trend Card
         Container(
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF09261B) : const Color(0xFFF0FDF4),
@@ -71,13 +85,30 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
               children: [
                 LayoutBuilder(
                   builder: (context, constraints) {
+                    final badgeColor = growthPositive
+                        ? (isDark
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFF166534))
+                        : (isDark
+                              ? const Color(0xFFFCA5A5)
+                              : const Color(0xFF991B1B));
+                    final badgeBg = growthPositive
+                        ? (isDark
+                              ? const Color(0xFF064E3B)
+                              : const Color(0xFFDCFCE7))
+                        : (isDark
+                              ? const Color(0xFF450A0A)
+                              : const Color(0xFFFEE2E2));
                     final badge = Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF064E3B) : const Color(0xFFDCFCE7),
+                        color: badgeBg,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: isDark ? const Color(0xFF059669) : const Color(0xFF86EFAC),
+                          color: badgeColor.withValues(alpha: 0.4),
                           width: 1,
                         ),
                       ),
@@ -85,15 +116,17 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.trending_up_rounded,
+                            growthPositive
+                                ? Icons.trending_up_rounded
+                                : Icons.trending_down_rounded,
                             size: 14,
-                            color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF166534),
+                            color: badgeColor,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '+18.4% this week',
+                            growthLabel,
                             style: TextStyle(
-                              color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF166534),
+                              color: badgeColor,
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
                             ),
@@ -102,92 +135,75 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                       ),
                     );
 
-                    final isNarrow = constraints.maxWidth < 430;
-
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.bar_chart_rounded, color: Color(0xFF10B981), size: 22),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      '7-Day Revenue & Demand',
-                                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                                    ),
-                                    Text(
-                                      'Tap any day bar for details',
-                                      style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          badge,
-                        ],
-                      );
-                    }
-
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    final titleRow = Row(
                       children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(
+                              0xFF10B981,
+                            ).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.bar_chart_rounded,
+                            color: Color(0xFF10B981),
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(10),
+                              const Text(
+                                '7-Day Live Revenue & Demand',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
                                 ),
-                                child: const Icon(Icons.bar_chart_rounded, color: Color(0xFF10B981), size: 22),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      '7-Day Revenue & Demand',
-                                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                                    ),
-                                    Text(
-                                      'Tap any day bar for details',
-                                      style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
-                                    ),
-                                  ],
+                              Text(
+                                'Live paid revenue · Tap any day bar',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: colors.onSurfaceVariant,
                                 ),
                               ),
                             ],
                           ),
                         ),
+                      ],
+                    );
+
+                    if (constraints.maxWidth < 430) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [titleRow, const SizedBox(height: 10), badge],
+                      );
+                    }
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(child: titleRow),
                         const SizedBox(width: 8),
                         badge,
                       ],
                     );
                   },
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
 
-                // Selected Day Info Banner
+                // Selected Day Live Banner
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
+                    color: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.6,
+                    ),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Wrap(
@@ -197,7 +213,7 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                     runSpacing: 4,
                     children: [
                       Text(
-                        '${_days[_selectedDayIndex]} Insights',
+                        '${selectedDay.label} Insights',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       Wrap(
@@ -205,7 +221,7 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                         spacing: 8,
                         children: [
                           Text(
-                            '₱${_dailyRevenue[_selectedDayIndex].toStringAsFixed(2)}',
+                            '₱${selectedDay.revenue.toStringAsFixed(2)}',
                             style: TextStyle(
                               fontWeight: FontWeight.w900,
                               color: colors.primary,
@@ -213,68 +229,89 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                             ),
                           ),
                           Text(
-                            '(${_dailyBookings[_selectedDayIndex]} bookings)',
-                            style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+                            '(${selectedDay.bookings} booking${selectedDay.bookings == 1 ? '' : 's'})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // Bar Chart
+                // Interactive Bar Chart
                 SizedBox(
-                  height: 140,
+                  height: 148,
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     crossAxisAlignment: CrossAxisAlignment.end,
-                    children: List.generate(_days.length, (index) {
-                      final isSelected = index == _selectedDayIndex;
-                      final heightPct = _dailyRevenue[index] / maxRevenue;
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(series.length, (i) {
+                      final point = series[i];
+                      final isSelected = i == selectedIndex;
+                      final ratio = maxRevenue > 0
+                          ? (point.revenue / maxRevenue).clamp(0.0, 1.0)
+                          : 0.0;
+                      final barHeight = point.revenue > 0
+                          ? (ratio * 92).clamp(14.0, 92.0)
+                          : 8.0;
+
+                      final shortRev = point.revenue >= 1000
+                          ? '₱${(point.revenue / 1000).toStringAsFixed(1)}k'
+                          : '₱${point.revenue.toStringAsFixed(0)}';
 
                       return Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() => _selectedDayIndex = index),
+                          onTap: () => setState(() => _selectedDayIndex = i),
+                          behavior: HitTestBehavior.opaque,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  '₱${(_dailyRevenue[index] / 1000).toStringAsFixed(1)}k',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                                    color: isSelected ? colors.primary : colors.onSurfaceVariant,
-                                  ),
+                              Text(
+                                shortRev,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w900
+                                      : FontWeight.w600,
+                                  color: isSelected
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
                                 ),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 5),
                               AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                width: 24,
-                                height: 90 * heightPct,
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                width: isSelected ? 26 : 20,
+                                height: barHeight,
                                 decoration: BoxDecoration(
                                   color: isSelected
                                       ? colors.primary
-                                      : colors.primary.withValues(alpha: 0.35),
-                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                                  border: isSelected
-                                      ? Border.all(color: Colors.white, width: 1.5)
-                                      : null,
+                                      : (point.revenue > 0
+                                            ? const Color(0xFF10B981)
+                                                  .withValues(alpha: 0.55)
+                                            : colors.outlineVariant.withValues(
+                                                alpha: 0.45,
+                                              )),
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(6),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _days[index],
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                                    color: isSelected ? colors.primary : colors.onSurfaceVariant,
-                                  ),
+                              const SizedBox(height: 8),
+                              Text(
+                                point.label,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w900
+                                      : FontWeight.w600,
+                                  color: isSelected
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
                                 ),
                               ),
                             ],
@@ -288,15 +325,16 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
             ),
           ),
         ),
+
         const SizedBox(height: 16),
 
-        // Peak Parking Hours Distribution (Indigo Theme)
+        // Live Vehicle Type Breakdown Card (Peak Parking Hours Removed per Evaluator Feedback)
         Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF13112E) : const Color(0xFFEEF2FF),
+            color: isDark ? const Color(0xFF07242B) : const Color(0xFFF0FDFA),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isDark ? const Color(0xFF4338CA) : const Color(0xFFC7D2FE),
+              color: isDark ? const Color(0xFF115E59) : const Color(0xFF99F6E4),
               width: 1.5,
             ),
             boxShadow: [
@@ -317,148 +355,71 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                        color: const Color(0xFF06B6D4).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.schedule_rounded, color: Color(0xFF6366F1), size: 22),
+                      child: const Icon(
+                        Icons.pie_chart_outline_rounded,
+                        color: Color(0xFF0891B2),
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Peak Parking Hours & Turnover',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                          ),
-                          Text(
-                            'Occupancy trends by time of day',
-                            style: TextStyle(fontSize: 14, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                for (final item in _peakHours) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${item['label']} (${item['time']})',
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${((item['pct'] as double) * 100).toInt()}% Capacity',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          color: item['color'] as Color,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: item['pct'] as double,
-                      minHeight: 8,
-                      backgroundColor: colors.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation<Color>(item['color'] as Color),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Vehicle Category Distribution (Sky Theme)
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF082333) : const Color(0xFFF0F9FF),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? const Color(0xFF0369A1) : const Color(0xFFBAE6FD),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.pie_chart_outline_rounded, color: Color(0xFF0EA5E9), size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+                          const Text(
                             'Vehicle Type Breakdown',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
                           ),
                           Text(
-                            'Distribution of parked vehicles',
-                            style: TextStyle(fontSize: 14, color: Colors.grey),
+                            breakdown.total > 0
+                                ? 'Live distribution across ${breakdown.total} active/completed booking${breakdown.total == 1 ? '' : 's'}'
+                                : 'Updates automatically as drivers book',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Expanded(
-                      child: _VehicleShareCard(
-                        icon: Icons.directions_car_filled_rounded,
-                        label: '4-Wheel Cars',
-                        percentage: '68%',
-                        color: const Color(0xFF3B82F6),
+                      child: _VehicleSegmentBox(
+                        icon: Icons.directions_car_rounded,
+                        label: 'Cars / SUV',
+                        percentage: '${breakdown.carsPct}%',
+                        countLabel: '${breakdown.carsCount} booked',
+                        color: const Color(0xFF2563EB),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: _VehicleShareCard(
+                      child: _VehicleSegmentBox(
                         icon: Icons.two_wheeler_rounded,
                         label: 'Motorcycles',
-                        percentage: '26%',
-                        color: const Color(0xFF10B981),
+                        percentage: '${breakdown.motorcyclesPct}%',
+                        countLabel: '${breakdown.motorcyclesCount} booked',
+                        color: const Color(0xFF16A34A),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: _VehicleShareCard(
+                      child: _VehicleSegmentBox(
                         icon: Icons.airport_shuttle_rounded,
                         label: 'Vans / Trucks',
-                        percentage: '6%',
-                        color: const Color(0xFFF59E0B),
+                        percentage: '${breakdown.vansPct}%',
+                        countLabel: '${breakdown.vansCount} booked',
+                        color: const Color(0xFFD97706),
                       ),
                     ),
                   ],
@@ -472,43 +433,59 @@ class _DashboardAnalyticsChartsState extends State<DashboardAnalyticsCharts> {
   }
 }
 
-class _VehicleShareCard extends StatelessWidget {
-  const _VehicleShareCard({
+class _VehicleSegmentBox extends StatelessWidget {
+  const _VehicleSegmentBox({
     required this.icon,
     required this.label,
     required this.percentage,
+    required this.countLabel,
     required this.color,
   });
 
   final IconData icon;
   final String label;
   final String percentage;
+  final String countLabel;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
+        color: color.withValues(alpha: isDark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 24),
+          Icon(icon, color: color, size: 22),
           const SizedBox(height: 6),
           Text(
             percentage,
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: color),
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 18,
+              color: color,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            countLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),

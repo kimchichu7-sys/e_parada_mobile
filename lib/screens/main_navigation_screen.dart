@@ -26,6 +26,8 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
+  AdminReviewKind _adminReviewKind = AdminReviewKind.accounts;
+  String _adminReviewStatus = 'pending';
   late final List<bool> _activatedTabs = List<bool>.generate(
     _destinations.length,
     (index) => index == 0,
@@ -63,6 +65,67 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
+  void _handleDashboardMetricTap(String metricKey) {
+    final key = metricKey.toLowerCase();
+    if (widget.user.isParkingOwner) {
+      if (key.contains('space')) {
+        _selectTab(1); // Spaces
+      } else if (key.contains('request') ||
+          key.contains('payment') ||
+          key.contains('reservation')) {
+        _selectTab(3); // Requests (index 3 now that QR is centered at index 2)
+      } else if (key.contains('qr') || key.contains('scan')) {
+        _selectTab(2); // Center Scan QR
+      }
+      return;
+    }
+
+    if (widget.user.isAdmin) {
+      if (key == 'users') {
+        setState(() {
+          _adminReviewKind = AdminReviewKind.accounts;
+          _adminReviewStatus = '';
+          _cachedPages[1] = null;
+        });
+        _selectTab(1);
+      } else if (key.contains('user')) {
+        setState(() {
+          _adminReviewKind = AdminReviewKind.accounts;
+          _adminReviewStatus = 'pending';
+          _cachedPages[1] = null;
+        });
+        _selectTab(1);
+      } else if (key.contains('vehicle')) {
+        setState(() {
+          _adminReviewKind = AdminReviewKind.vehicles;
+          _adminReviewStatus = 'pending';
+          _cachedPages[1] = null;
+        });
+        _selectTab(1);
+      } else if (key.contains('space')) {
+        setState(() {
+          _adminReviewKind = AdminReviewKind.spaces;
+          _adminReviewStatus = 'pending';
+          _cachedPages[1] = null;
+        });
+        _selectTab(1);
+      } else if (key.contains('reservation') || key.contains('booking')) {
+        _selectTab(2);
+      } else {
+        _selectTab(3);
+      }
+      return;
+    }
+
+    if (widget.user.isDriver) {
+      if (key.contains('space')) {
+        _selectTab(0);
+      } else {
+        _selectTab(1);
+      }
+    }
+  }
+
   Widget _buildTabPage(int index) {
     if (widget.user.isDriver) {
       return switch (index) {
@@ -75,17 +138,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
     if (widget.user.isParkingOwner) {
       return switch (index) {
-        0 => DashboardScreen(user: widget.user),
+        0 => DashboardScreen(
+          user: widget.user,
+          onMetricTap: _handleDashboardMetricTap,
+        ),
         1 => const OwnerSpacesScreen(),
-        2 => const OwnerReservationsScreen(),
-        3 => const OwnerCheckpointScreen(),
+        2 => const OwnerCheckpointScreen(),
+        3 => const OwnerReservationsScreen(),
         _ => const ProfileScreen(),
       };
     }
 
     return switch (index) {
-      0 => DashboardScreen(user: widget.user),
-      1 => const AdminReviewsScreen(),
+      0 => DashboardScreen(
+        user: widget.user,
+        onMetricTap: _handleDashboardMetricTap,
+      ),
+      1 => AdminReviewsScreen(
+        initialKind: _adminReviewKind,
+        initialStatus: _adminReviewStatus,
+      ),
       2 => const AdminReservationsScreen(),
       3 => const AdminOperationsScreen(),
       _ => const ProfileScreen(),
@@ -99,6 +171,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       }
       if (widget.user.isDriver && index == 1) {
         return ReservationsScreen(isActive: _selectedIndex == 1);
+      }
+      if (widget.user.isAdmin && index == 1) {
+        return AdminReviewsScreen(
+          initialKind: _adminReviewKind,
+          initialStatus: _adminReviewStatus,
+        );
       }
       return _cachedPages[index] ??= _buildTabPage(index);
     });
@@ -135,28 +213,57 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ),
         ]
       : widget.user.isParkingOwner
-      ? const [
-          NavigationDestination(
+      ? [
+          const NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
             selectedIcon: Icon(Icons.dashboard),
             label: 'Dashboard',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.local_parking_outlined),
             selectedIcon: Icon(Icons.local_parking),
             label: 'Spaces',
           ),
           NavigationDestination(
+            icon: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF064E3B),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.qr_code_scanner_rounded,
+                color: Color(0xFFFFDE70),
+                size: 22,
+              ),
+            ),
+            selectedIcon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: Color(0xFF10B981),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.qr_code_scanner_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+            label: 'Scan QR',
+          ),
+          const NavigationDestination(
             icon: Icon(Icons.pending_actions_outlined),
             selectedIcon: Icon(Icons.pending_actions),
             label: 'Requests',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.qr_code_scanner_outlined),
-            selectedIcon: Icon(Icons.qr_code_scanner),
-            label: 'Validate',
-          ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
             label: 'Profile',

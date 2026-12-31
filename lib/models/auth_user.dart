@@ -5,6 +5,10 @@ class AuthUser {
     required this.email,
     required this.role,
     this.userSubtype = 'owner_driver',
+    this.idType,
+    this.isActive = true,
+    this.hasUnpaidBalance = false,
+    this.unpaidBalanceAmount = 0.0,
     required this.verificationStatus,
     required this.emailVerified,
     this.termsAccepted = true,
@@ -20,6 +24,10 @@ class AuthUser {
   final String email;
   final String role;
   final String userSubtype;
+  final String? idType;
+  final bool isActive;
+  final bool hasUnpaidBalance;
+  final double unpaidBalanceAmount;
   final String verificationStatus;
   final bool emailVerified;
   final bool termsAccepted;
@@ -58,6 +66,10 @@ class AuthUser {
       userSubtype:
           json['user_subtype']?.toString() ??
           (role == 'parking_owner' ? 'parking_provider' : 'owner_driver'),
+      idType: json['id_type']?.toString(),
+      isActive: json.containsKey('is_active') ? json['is_active'] == true : true,
+      hasUnpaidBalance: json['has_unpaid_balance'] == true,
+      unpaidBalanceAmount: (json['unpaid_balance_amount'] as num?)?.toDouble() ?? 0.0,
       verificationStatus: verificationStatus,
       emailVerified: emailVerified,
       termsAccepted: json.containsKey('terms_accepted')

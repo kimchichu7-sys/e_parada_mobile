@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import '../services/vehicle_service.dart';
 import '../utils/photo_quality_checker.dart';
 import '../utils/registration_validation.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/email_verification_dialog.dart';
 import '../widgets/photo_quality_banner.dart';
 import '../widgets/terms_and_conditions_dialog.dart';
@@ -41,9 +42,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmationKey = GlobalKey();
   final _plateKey = GlobalKey();
 
+  static const List<String> _governmentIdTypes = [
+    'PhilSys / National ID',
+    "Driver's License",
+    'UMID',
+    'SSS ID',
+    'Passport',
+    'PRC ID',
+    'Postal ID',
+    "Voter's ID",
+    'TIN ID',
+    'Barangay ID',
+  ];
+
   bool _submittedOnce = false;
 
   String _userSubtype = 'owner_driver';
+  String? _selectedGovernmentIdType;
   String _vehicleType = 'Car';
   String _vehicleMake = '';
   String _vehicleModel = '';
@@ -118,15 +133,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
     }
     focusNode.requestFocus();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: Theme.of(context).colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    AppErrorDialog.show(
+      context,
+      title: 'Please Check Required Field',
+      message: message,
+    );
   }
 
   Future<void> _register() async {
@@ -188,6 +199,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final missingMessage = _missingDocumentMessage();
     if (missingMessage != null) {
       setState(() => _errorMessage = missingMessage);
+      await AppErrorDialog.show(
+        context,
+        title: 'Missing Required Document',
+        message: missingMessage,
+      );
       return;
     }
 
@@ -204,6 +220,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         passwordConfirmation: _confirmationController.text,
         role: _role,
         userSubtype: _userSubtype,
+        idType: _requiresDriversLicense ? null : _selectedGovernmentIdType,
         isOwnerDriving: _userSubtype != 'driver_only',
         registeredOwnerName: null,
         identityImage: (await _uploadData(_identityFront))!,
@@ -248,13 +265,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
         (_) => false,
       );
     } catch (error) {
-      if (mounted) setState(() => _errorMessage = error.toString());
+      if (mounted) {
+        setState(() => _errorMessage = error.toString());
+        await AppErrorDialog.show(
+          context,
+          title: 'Registration Error',
+          message: error.toString(),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
   String? _missingDocumentMessage() {
+    if (!_requiresDriversLicense &&
+        (_selectedGovernmentIdType == null ||
+            _selectedGovernmentIdType!.trim().isEmpty)) {
+      return 'Please select which Philippine Government ID type you are uploading.';
+    }
     if (_identityFront == null) {
       return _requiresDriversLicense
           ? 'Upload the front of your driver\'s license.'
@@ -369,7 +398,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 focusNode: _nameFocus,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
-                  labelText: 'Full name',
+                  labelText: 'Full name *',
+                  helperText: 'Enter your real first and last name matching your ID',
                   prefixIcon: Icon(Icons.person_outline),
                 ),
                 validator: RegistrationValidation.name,
@@ -382,7 +412,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
-                  labelText: 'Email address',
+                  labelText: 'Email address *',
+                  helperText: 'Verification link will be sent here',
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
                 validator: RegistrationValidation.email,
@@ -392,7 +423,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 fieldKey: _passwordKey,
                 focusNode: _passwordFocus,
                 controller: _passwordController,
-                label: 'Password',
+                label: 'Password * (min. 8 characters)',
                 visible: _showPassword,
                 onToggle: () => setState(() => _showPassword = !_showPassword),
                 validator: (value) => (value?.length ?? 0) >= 8
@@ -404,7 +435,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 fieldKey: _confirmationKey,
                 focusNode: _confirmationFocus,
                 controller: _confirmationController,
-                label: 'Confirm password',
+                label: 'Confirm password *',
                 visible: _showConfirmation,
                 onToggle: () =>
                     setState(() => _showConfirmation = !_showConfirmation),
@@ -421,8 +452,41 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     : 'Government ID verification',
                 caption: _requiresDriversLicense
                     ? 'Upload clear, uncropped photos of both sides of your valid Driver\'s License.'
-                    : 'Upload clear, uncropped photos of both sides (front and back) of your government-issued valid ID.',
+                    : 'Select your valid Philippine Government ID and upload clear, uncropped photos of both sides.',
               ),
+              if (!_requiresDriversLicense) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedGovernmentIdType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Government ID Type *',
+                    helperText: 'Required for Parking Space Providers & Vehicle Owners',
+                    prefixIcon: Icon(Icons.credit_card_outlined),
+                  ),
+                  items: _governmentIdTypes
+                      .map(
+                        (id) => DropdownMenuItem<String>(
+                          value: id,
+                          child: Text(id),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    setState(() {
+                      _selectedGovernmentIdType = value;
+                      _errorMessage = null;
+                    });
+                  },
+                  validator: (value) {
+                    if (!_requiresDriversLicense &&
+                        (value == null || value.trim().isEmpty)) {
+                      return 'Select your Government ID type.';
+                    }
+                    return null;
+                  },
+                ),
+              ],
               const SizedBox(height: 12),
               _uploadPair(
                 first: _uploadCard(

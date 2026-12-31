@@ -7,7 +7,9 @@ import '../services/api_client.dart';
 import '../services/offline_parking_pass_service.dart';
 import '../services/reservation_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/digital_receipt_dialog.dart';
+import '../widgets/export_records_sheet.dart';
 import '../widgets/extend_parking_dialog.dart';
 import '../widgets/live_overstay_tracker_card.dart';
 import '../widgets/rebook_selection_dialog.dart';
@@ -240,19 +242,10 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       return result;
     } catch (error) {
       if (!mounted) return null;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          icon: const Icon(Icons.error_outline),
-          title: const Text('Unable to update reservation'),
-          content: Text(error.toString()),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Update Reservation',
+        message: error.toString(),
       );
       return null;
     } finally {
@@ -755,6 +748,13 @@ class _ReservationsScreenState extends State<ReservationsScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Bookings'),
+        actions: [
+          IconButton(
+            tooltip: 'Download My Bookings (CSV)',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () => ExportRecordsSheet.show(context, role: 'driver'),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: Container(
@@ -849,7 +849,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
   }
 }
 
-class _ReservationCard extends StatelessWidget {
+class _ReservationCard extends StatefulWidget {
   const _ReservationCard({
     required this.reservation,
     required this.disabled,
@@ -877,74 +877,253 @@ class _ReservationCard extends StatelessWidget {
   final VoidCallback onContact;
 
   @override
+  State<_ReservationCard> createState() => _ReservationCardState();
+}
+
+class _ReservationCardState extends State<_ReservationCard> {
+  bool _expanded = false;
+
+  static IconData _vehicleIconFor(String type) {
+    final lower = type.toLowerCase();
+    if (lower.contains('motor')) return Icons.two_wheeler_rounded;
+    if (lower.contains('van') || lower.contains('pickup') || lower.contains('truck')) {
+      return Icons.airport_shuttle_rounded;
+    }
+    return Icons.directions_car_rounded;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final reservation = widget.reservation;
+    final disabled = widget.disabled;
+    final onCredential = widget.onCredential;
+    final onReschedule = widget.onReschedule;
+    final onFeedback = widget.onFeedback;
+    final onCancel = widget.onCancel;
+    final onExtend = widget.onExtend;
+    final onRebook = widget.onRebook;
+    final onPay = widget.onPay;
+    final onReceipt = widget.onReceipt;
+    final onContact = widget.onContact;
+
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final colors = theme.colorScheme;
+    final isHistory = reservation.status == 'completed' ||
+        reservation.status == 'cancelled' ||
+        reservation.status == 'rejected' ||
+        reservation.isNoShowCancelled;
+    final needsDownpayment = reservation.status == 'approved' &&
+        !reservation.isDownpaymentPaid &&
+        reservation.paymentStatus != 'paid' &&
+        reservation.timeIn == null;
+    final badgeColor = needsDownpayment
+        ? const Color(0xFFD97706)
+        : _statusColor(reservation.status);
+    final badgeLabel = needsDownpayment
+        ? 'Approved • Downpayment Due'
+        : _title(reservation.status);
+
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.06),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.1)
+              : Colors.black.withValues(alpha: 0.08),
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    reservation.parkingSpaceName,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
+            // Collapsible Summary Header (Low Cognitive Load)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            _vehicleIconFor(reservation.vehicleType),
+                            size: 19,
+                            color: badgeColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                reservation.parkingSpaceName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${Validators.formatReservationNumber(reservation.backupReference, id: reservation.id)} | ${reservation.slotLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: badgeColor.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            badgeLabel,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          _expanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          color: colors.onSurfaceVariant,
+                          size: 24,
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.schedule_outlined,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '${reservation.scheduleLabel} • ${reservation.plateNumber} (${reservation.vehicleType})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _expanded ? 'Hide details' : 'Details',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                Chip(
-                  label: Text(
-                    (reservation.status == 'approved' &&
-                            !reservation.isDownpaymentPaid &&
-                            reservation.paymentStatus != 'paid' &&
-                            reservation.timeIn == null)
-                        ? 'Approved • Downpayment Due'
-                        : _title(reservation.status),
-                    style: TextStyle(
-                      color: (reservation.status == 'approved' &&
-                              !reservation.isDownpaymentPaid &&
-                              reservation.paymentStatus != 'paid' &&
-                              reservation.timeIn == null)
-                          ? const Color(0xFFD97706)
-                          : _statusColor(reservation.status),
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  backgroundColor: ((reservation.status == 'approved' &&
-                              !reservation.isDownpaymentPaid &&
-                              reservation.paymentStatus != 'paid' &&
-                              reservation.timeIn == null)
-                          ? const Color(0xFFD97706)
-                          : _statusColor(reservation.status))
-                      .withValues(alpha: 0.12),
-                  side: BorderSide(
-                    color: ((reservation.status == 'approved' &&
-                                !reservation.isDownpaymentPaid &&
-                                reservation.paymentStatus != 'paid' &&
-                                reservation.timeIn == null)
-                            ? const Color(0xFFD97706)
-                            : _statusColor(reservation.status))
-                        .withValues(alpha: 0.3),
-                  ),
+              ),
+            ),
+
+            // Quick Primary CTA stays visible on Active / Pending even while collapsed
+            if (!_expanded && !isHistory) ...[
+              if (reservation.needsRebook ||
+                  (reservation.status == 'approved' &&
+                      reservation.timeOut == null &&
+                      (reservation.isDownpaymentPaid ||
+                          reservation.paymentStatus == 'paid') &&
+                      reservation.hasCredential) ||
+                  (reservation.canSubmitPayment &&
+                      reservation.paymentStatus == 'unpaid')) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (reservation.needsRebook)
+                      FilledButton.icon(
+                        onPressed: disabled ? null : onRebook,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFD97706),
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.near_me_rounded, size: 16),
+                        label: const Text('Rebook Nearest Space'),
+                      ),
+                    if (reservation.status == 'approved' &&
+                        reservation.timeOut == null &&
+                        (reservation.isDownpaymentPaid ||
+                            reservation.paymentStatus == 'paid') &&
+                        reservation.hasCredential)
+                      FilledButton.icon(
+                        onPressed: disabled ? null : onCredential,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFFACC15),
+                          foregroundColor: const Color(0xFF0F172A),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.qr_code_2, size: 16),
+                        label: const Text(
+                          'QR Code',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    if (reservation.canSubmitPayment &&
+                        reservation.paymentStatus == 'unpaid')
+                      FilledButton.icon(
+                        onPressed: disabled ? null : onPay,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.payment_outlined, size: 16),
+                        label: Text(
+                          reservation.isDownpaymentPaid
+                              ? 'Pay Balance'
+                              : 'Pay 1-Hr Downpayment',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                  ],
                 ),
               ],
-            ),
-            Text(
-              '${Validators.formatReservationNumber(reservation.backupReference, id: reservation.id)} | ${reservation.slotLabel}',
-            ),
+            ],
+
+            if (_expanded) ...[
             if (reservation.isNoShowCancelled) ...[
               const SizedBox(height: 12),
               Container(
@@ -1277,7 +1456,7 @@ class _ReservationCard extends StatelessWidget {
             const SizedBox(height: 14),
             _line(Icons.schedule_outlined, reservation.scheduleLabel),
             _line(
-              Icons.directions_car_outlined,
+              _vehicleIconFor(reservation.vehicleType),
               '${reservation.plateNumber} | ${reservation.vehicleType}',
             ),
             _line(Icons.payments_outlined, _paymentLabel(reservation)),
@@ -1491,6 +1670,7 @@ class _ReservationCard extends StatelessWidget {
                   ),
               ],
             ),
+            ],
           ],
         ),
       ),
@@ -1512,10 +1692,9 @@ class _ReservationCard extends StatelessWidget {
   }
 
   static Color _statusColor(String status) => switch (status.toLowerCase()) {
-    'approved' => const Color(0xFF10B981), // Emerald Green
-    'completed' => const Color(0xFF235282), // Unified Yale Navy
-    'rejected' || 'cancelled' => const Color(0xFFEF4444), // Red
-    _ => const Color(0xFFF59E0B), // Amber for Pending
+    'approved' || 'completed' => const Color(0xFF16A34A), // Common Green
+    'rejected' || 'cancelled' || 'no_show' => const Color(0xFFDC2626), // Common Red
+    _ => const Color(0xFFD97706), // Common Yellow/Amber for Pending / Incomplete
   };
 
   static String _paymentLabel(DriverReservation reservation) {

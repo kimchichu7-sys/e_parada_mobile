@@ -17,7 +17,9 @@ void main() {
     });
   });
 
-  testWidgets('DeleteAccountDialog renders warning, password field, and confirmation input', (tester) async {
+  testWidgets(
+      'DeleteAccountDialog renders soft-deactivation notice, password field, and DEACTIVATE confirmation input',
+      (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -37,32 +39,40 @@ void main() {
     await tester.tap(find.text('Open Dialog'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Delete Account'), findsOneWidget);
-    expect(find.text('Warning: This action is permanent'), findsOneWidget);
+    expect(find.text('Deactivate Account'), findsNWidgets(2));
+    expect(
+      find.text('Notice: Account will be marked Inactive'),
+      findsOneWidget,
+    );
     expect(find.text('Account: testuser@example.com'), findsOneWidget);
     expect(find.text('Enter your current password'), findsOneWidget);
-    expect(find.text('Type DELETE below to confirm permanent deletion:'), findsOneWidget);
+    expect(
+      find.text('Type DEACTIVATE below to confirm disabling your account:'),
+      findsOneWidget,
+    );
 
-    // Delete button should initially be disabled or require DELETE confirmation
-    final deleteButtonFinder = find.widgetWithText(FilledButton, 'Permanently Delete');
-    expect(deleteButtonFinder, findsOneWidget);
-    final FilledButton buttonWidget = tester.widget(deleteButtonFinder);
+    // Deactivate button should initially be disabled until DEACTIVATE (or DELETE) is entered
+    final deactivateButtonFinder = find.byType(FilledButton);
+    expect(deactivateButtonFinder, findsOneWidget);
+    final FilledButton buttonWidget = tester.widget(deactivateButtonFinder);
     expect(buttonWidget.onPressed, isNull);
 
     // Enter confirmation text
-    await tester.enterText(find.byType(TextField).last, 'DELETE');
+    await tester.enterText(find.byType(TextField).last, 'DEACTIVATE');
     await tester.pumpAndSettle();
 
-    final FilledButton activeDeleteButton = tester.widget(deleteButtonFinder);
-    expect(activeDeleteButton.onPressed, isNotNull);
+    final FilledButton activeDeactivateButton =
+        tester.widget(deactivateButtonFinder);
+    expect(activeDeactivateButton.onPressed, isNotNull);
 
     // Test Cancel button
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Delete Account'), findsNothing);
+    expect(find.text('Notice: Account will be marked Inactive'), findsNothing);
   });
 
-  test('AuthService.clearSession removes all auth and cached user keys', () async {
+  test('AuthService.clearSession removes all auth and cached user keys',
+      () async {
     expect(await AuthService.isLoggedIn(), isTrue);
     expect(await AuthService.authToken(), equals('fake-sample-token-12345'));
 

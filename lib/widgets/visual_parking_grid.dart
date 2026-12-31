@@ -787,16 +787,47 @@ class _ParkingStallCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               if (slot.supportedVehicleTypes.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  slot.supportedVehicleTypes.join(', '),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                    color: textColor.withValues(alpha: 0.8),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    if (slot.supportedVehicleTypes.any(
+                      (v) => v.toLowerCase().contains('motor'),
+                    )) ...[
+                      Icon(
+                        Icons.two_wheeler_rounded,
+                        size: 12,
+                        color: textColor.withValues(alpha: 0.9),
+                      ),
+                      const SizedBox(width: 3),
+                    ],
+                    if (slot.supportedVehicleTypes.any(
+                      (v) => !v.toLowerCase().contains('motor'),
+                    )) ...[
+                      Icon(
+                        Icons.directions_car_rounded,
+                        size: 12,
+                        color: textColor.withValues(alpha: 0.9),
+                      ),
+                      const SizedBox(width: 3),
+                    ],
+                    Expanded(
+                      child: Text(
+                        slot.motorcycleCapacity > 1 &&
+                                slot.supportedVehicleTypes.any(
+                                  (v) => v.toLowerCase().contains('motor'),
+                                )
+                            ? 'Fits ${slot.remainingMotorcycleSpots}/${slot.motorcycleCapacity} moto'
+                            : slot.supportedVehicleTypes.join(', '),
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: textColor.withValues(alpha: 0.9),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],
@@ -896,14 +927,38 @@ class _CompactSlotCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(
-                  Icons.local_parking_rounded,
-                  color: isSelected
-                      ? colors.primary
-                      : isAvailable
-                          ? Colors.green
-                          : colors.error,
-                  size: 20,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (slot.supportedVehicleTypes.any(
+                      (v) => v.toLowerCase().contains('motor'),
+                    ))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          Icons.two_wheeler_rounded,
+                          color: isSelected
+                              ? colors.primary
+                              : isAvailable
+                                  ? const Color(0xFF16A34A)
+                                  : colors.error,
+                          size: 18,
+                        ),
+                      ),
+                    if (slot.supportedVehicleTypes.any(
+                          (v) => !v.toLowerCase().contains('motor'),
+                        ) ||
+                        slot.supportedVehicleTypes.isEmpty)
+                      Icon(
+                        Icons.directions_car_rounded,
+                        color: isSelected
+                            ? colors.primary
+                            : isAvailable
+                                ? const Color(0xFF16A34A)
+                                : colors.error,
+                        size: 18,
+                      ),
+                  ],
                 ),
                 if (isSelected)
                   Icon(Icons.check_circle, color: colors.primary, size: 18),

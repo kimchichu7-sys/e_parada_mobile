@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../services/record_export_service.dart';
+import '../widgets/app_error_dialog.dart';
 import 'incident_report_screen.dart';
 
 class IncidentReportsListScreen extends StatefulWidget {
@@ -213,6 +215,28 @@ class _IncidentReportsListScreenState extends State<IncidentReportsListScreen> {
           ),
         ),
         actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              final rawId = report['id'];
+              final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+              if (id == null) return;
+              try {
+                await RecordExportService.downloadRecord(
+                  type: 'official_damage_report',
+                  supportRequestId: id,
+                );
+              } catch (error) {
+                if (!dialogCtx.mounted) return;
+                await AppErrorDialog.show(
+                  dialogCtx,
+                  title: 'Download Failed',
+                  message: error.toString(),
+                );
+              }
+            },
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Download Official Copy'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Close'),

@@ -540,23 +540,83 @@ class ReservationProgressTracker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final approved = status == 'approved' || status == 'completed';
+    final lowerStatus = status.toLowerCase();
+    final isTerminated = lowerStatus == 'cancelled' ||
+        lowerStatus == 'rejected' ||
+        lowerStatus == 'no_show';
+
+    if (isTerminated) {
+      final terminatedLabel = switch (lowerStatus) {
+        'rejected' => 'Rejected',
+        'no_show' => 'No-Show (Cancelled)',
+        _ => 'Cancelled',
+      };
+      return Semantics(
+        label: 'Reservation progress',
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            const _ProgressStep(
+              label: 'Requested',
+              icon: Icons.receipt_long_outlined,
+              state: _StepVisualState.complete,
+            ),
+            _ProgressStep(
+              label: terminatedLabel,
+              icon: Icons.cancel_rounded,
+              state: _StepVisualState.cancelled,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final approved = lowerStatus == 'approved' || lowerStatus == 'completed';
     final downpaymentDone =
-        isDownpaymentPaid || paymentStatus == 'paid' || timeIn != null;
+        approved && (isDownpaymentPaid || paymentStatus == 'paid' || timeIn != null);
+    final checkedIn = approved && timeIn != null;
+    final checkedOut = approved && timeOut != null;
     final paymentSubmitted =
         paymentStatus == 'pending_verification' || paymentStatus == 'paid';
-    final steps = <(String, IconData, bool)>[
-      ('Requested', Icons.receipt_long_outlined, true),
-      ('Approved', Icons.task_alt_rounded, approved),
+    final isPaid = paymentStatus == 'paid';
+
+    final steps = <(String, IconData, _StepVisualState)>[
+      ('Requested', Icons.receipt_long_outlined, _StepVisualState.complete),
+      (
+        'Approved',
+        Icons.task_alt_rounded,
+        approved ? _StepVisualState.complete : _StepVisualState.pending,
+      ),
       (
         '1-Hr Downpayment',
         Icons.account_balance_wallet_outlined,
-        downpaymentDone,
+        downpaymentDone
+            ? _StepVisualState.complete
+            : (approved ? _StepVisualState.pending : _StepVisualState.idle),
       ),
-      ('Checked in', Icons.login_rounded, timeIn != null),
-      ('Checked out', Icons.logout_rounded, timeOut != null),
-      ('Payment sent', Icons.upload_file_rounded, paymentSubmitted),
-      ('Paid', Icons.verified_rounded, paymentStatus == 'paid'),
+      (
+        'Checked in',
+        Icons.login_rounded,
+        checkedIn ? _StepVisualState.complete : _StepVisualState.idle,
+      ),
+      (
+        'Checked out',
+        Icons.logout_rounded,
+        checkedOut ? _StepVisualState.complete : _StepVisualState.idle,
+      ),
+      (
+        'Payment sent',
+        Icons.upload_file_rounded,
+        paymentSubmitted ? _StepVisualState.complete : _StepVisualState.idle,
+      ),
+      (
+        'Paid',
+        Icons.verified_rounded,
+        isPaid
+            ? _StepVisualState.complete
+            : (paymentSubmitted ? _StepVisualState.pending : _StepVisualState.idle),
+      ),
     ];
 
     return Semantics(
@@ -566,49 +626,68 @@ class ReservationProgressTracker extends StatelessWidget {
         runSpacing: 8,
         children: [
           for (final step in steps)
-            _ProgressStep(label: step.$1, icon: step.$2, complete: step.$3),
+            _ProgressStep(label: step.$1, icon: step.$2, state: step.$3),
         ],
       ),
     );
   }
 }
 
+enum _StepVisualState { complete, pending, cancelled, idle }
+
 class _ProgressStep extends StatelessWidget {
   const _ProgressStep({
     required this.label,
     required this.icon,
-    required this.complete,
+    required this.state,
   });
 
   final String label;
   final IconData icon;
-  final bool complete;
+  final _StepVisualState state;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final (Color bg, Color fg, IconData displayIcon) = switch (state) {
+      _StepVisualState.complete => (
+          const Color(0xFF16A34A).withValues(alpha: 0.14),
+          const Color(0xFF15803D),
+          Icons.check_circle_rounded,
+        ),
+      _StepVisualState.pending => (
+          const Color(0xFFD97706).withValues(alpha: 0.14),
+          const Color(0xFFB45309),
+          Icons.hourglass_top_rounded,
+        ),
+      _StepVisualState.cancelled => (
+          const Color(0xFFDC2626).withValues(alpha: 0.14),
+          const Color(0xFFB91C1C),
+          Icons.cancel_rounded,
+        ),
+      _StepVisualState.idle => (
+          colors.surfaceContainerHighest,
+          colors.onSurfaceVariant,
+          icon,
+        ),
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: complete
-            ? colors.primaryContainer
-            : colors.surfaceContainerHighest,
+        color: bg,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            complete ? Icons.check_circle_rounded : icon,
-            size: 16,
-            color: complete ? colors.primary : colors.onSurfaceVariant,
-          ),
+          Icon(displayIcon, size: 15, color: fg),
           const SizedBox(width: 6),
           Text(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w800,
-              color: complete ? colors.primary : colors.onSurfaceVariant,
+              color: fg,
             ),
           ),
         ],

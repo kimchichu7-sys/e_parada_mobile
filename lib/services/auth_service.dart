@@ -13,6 +13,7 @@ class AuthService {
     required String passwordConfirmation,
     required String role,
     String userSubtype = 'owner_driver',
+    String? idType,
     bool? isOwnerDriving,
     String? registeredOwnerName,
     required UploadFileData identityImage,
@@ -35,6 +36,9 @@ class AuthService {
       'role': role,
       'user_subtype': userSubtype,
     };
+    if (idType != null && idType.trim().isNotEmpty) {
+      fields['id_type'] = idType.trim();
+    }
     final files = <String, UploadFileData>{'id_image': identityImage};
 
     if (identityImageBack != null) {

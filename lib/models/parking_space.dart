@@ -7,6 +7,8 @@ class ParkingSlotPreview {
     required this.label,
     required this.vehicleTypes,
     required this.status,
+    this.motorcycleCapacity = 1,
+    this.remainingMotorcycleSpots = 1,
   });
 
   final int id;
@@ -14,8 +16,10 @@ class ParkingSlotPreview {
   final String label;
   final List<String> vehicleTypes;
   final String status;
+  final int motorcycleCapacity;
+  final int remainingMotorcycleSpots;
 
-  bool get isAvailable => status == 'available';
+  bool get isAvailable => status == 'available' || status == 'partial_moto';
 }
 
 class ParkingSpace {
@@ -46,6 +50,7 @@ class ParkingSpace {
     this.openingTime,
     this.closingTime,
     this.slotsLayout = const [],
+    this.liveAvailableByVehicleType = const {},
   });
 
   final int id;
@@ -74,6 +79,7 @@ class ParkingSpace {
   final String? openingTime;
   final String? closingTime;
   final List<ParkingSlotPreview> slotsLayout;
+  final Map<String, int> liveAvailableByVehicleType;
 
   bool get isClosed => !isOpenNow && !isOpen24Hours;
   bool get isAvailable => !isSoldOut;
@@ -278,11 +284,28 @@ class ParkingSpace {
                 label: item['label']?.toString() ?? 'Slot ${items.length + 1}',
                 vehicleTypes: vTypes,
                 status: item['status']?.toString() ?? 'available',
+                motorcycleCapacity: _integer(item['motorcycle_capacity'], 1),
+                remainingMotorcycleSpots: _integer(
+                  item['remaining_motorcycle_spots'],
+                  _integer(item['motorcycle_capacity'], 1),
+                ),
               ),
             );
           }
         }
         return items;
+      }(),
+      liveAvailableByVehicleType: () {
+        final counts = <String, int>{};
+        final raw = json['live_available_by_vehicle_type'] ??
+            json['slot_counts_by_vehicle_type'];
+        if (raw is Map) {
+          raw.forEach((k, v) {
+            final parsed = _integer(v, 0);
+            counts[k.toString().trim()] = parsed;
+          });
+        }
+        return counts;
       }(),
       vehicleHourlyRates: () {
         final rates = <String, double>{};

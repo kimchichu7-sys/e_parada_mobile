@@ -7,6 +7,7 @@ import '../widgets/app_feedback_dialog.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/delete_account_dialog.dart';
 import '../widgets/email_verification_dialog.dart';
+import '../widgets/export_records_sheet.dart';
 import '../widgets/paymongo_settings_dialog.dart';
 import '../widgets/terms_and_conditions_dialog.dart';
 import 'incident_report_screen.dart';
@@ -377,6 +378,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 12),
                 Card(
                   child: ListTile(
+                    leading: const Icon(
+                      Icons.download_rounded,
+                      color: Color(0xFF16A34A),
+                    ),
+                    title: Text(
+                      'Download Records (CSV / PDF)',
+                      style: TextStyle(
+                        color: tileTitleColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: Text(
+                      user.isAdmin
+                          ? 'Export platform PDF/CSV reports, reviews, and audit logs'
+                          : (user.isParkingOwner
+                              ? 'Export earnings PDF/CSV reports and space reviews'
+                              : 'Export your booking history and account activity CSV'),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => ExportRecordsSheet.show(
+                      context,
+                      role: user.role,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
                     leading: const Icon(Icons.rate_review_outlined),
                     title: Text(
                       'Rate E-Parada App',
@@ -444,18 +473,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: ListTile(
                     leading: Icon(
-                      Icons.delete_forever_rounded,
+                      Icons.person_off_rounded,
                       color: Theme.of(context).colorScheme.error,
                     ),
                     title: Text(
-                      'Delete Account',
+                      'Deactivate Account',
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                     subtitle: const Text(
-                      'Permanently remove your account and all associated personal data',
+                      'Disable sign-in access while preserving your booking and safety history',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => DeleteAccountDialog.show(

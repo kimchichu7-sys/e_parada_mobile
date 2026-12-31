@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/auth_user.dart';
 import '../models/reservation_availability.dart';
 import '../models/vehicle.dart';
 import '../services/api_client.dart';
+import '../services/auth_service.dart';
 import '../services/booking_draft_service.dart';
 import '../services/reservation_service.dart';
 import '../services/vehicle_service.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/visual_parking_grid.dart';
 
 class ReserveParkingScreen extends StatefulWidget {
@@ -40,6 +43,9 @@ class ReserveParkingScreen extends StatefulWidget {
 
 class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
   final _authorizedDriverController = TextEditingController();
+  AuthUser? _currentUser;
+  String? _accountBlockerTitle;
+  String? _accountBlockerMessage;
   List<Vehicle> _vehicles = const [];
   Vehicle? _vehicle;
   ReservationAvailability? _availability;
@@ -129,6 +135,37 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
     } catch (_) {}
 
     try {
+      AuthUser? me;
+      try {
+        me = await AuthService.fetchMe();
+      } catch (_) {}
+
+      if (me != null) {
+        if (me.hasUnpaidBalance) {
+          if (!mounted) return;
+          setState(() {
+            _currentUser = me;
+            _accountBlockerTitle = 'Unpaid Balance Must Be Settled First';
+            _accountBlockerMessage =
+                'You have an unpaid completed parking balance of PHP ${me!.unpaidBalanceAmount.toStringAsFixed(2)}. Please open My Bookings to settle it before creating a new reservation.';
+            _loading = false;
+          });
+          return;
+        }
+        if (!me.isAccountVerified) {
+          if (!mounted) return;
+          setState(() {
+            _currentUser = me;
+            _accountBlockerTitle = 'Account Verification Required';
+            _accountBlockerMessage = !me!.emailVerified
+                ? 'Please verify your email address from your Profile screen before booking.'
+                : 'Your account is currently awaiting administrator approval before you can reserve parking.';
+            _loading = false;
+          });
+          return;
+        }
+      }
+
       final result = await VehicleService.fetchVehicles();
       final approved = result.vehicles
           .where((vehicle) => vehicle.isApproved)
@@ -428,19 +465,10 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       return;
     }
 
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.error_outline),
-        title: const Text('Unable to continue'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+    AppErrorDialog.show(
+      context,
+      title: 'Unable to Continue',
+      message: message,
     );
   }
 
@@ -448,6 +476,69 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+
+    if (!_loading && _accountBlockerMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Reserve Parking')),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(
+                    color: (_currentUser?.hasUnpaidBalance ?? false)
+                        ? const Color(0xFFDC2626)
+                        : const Color(0xFFD97706),
+                    width: 1.5,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        (_currentUser?.hasUnpaidBalance ?? false)
+                            ? Icons.account_balance_wallet_outlined
+                            : Icons.verified_user_outlined,
+                        size: 46,
+                        color: (_currentUser?.hasUnpaidBalance ?? false)
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFFD97706),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _accountBlockerTitle ?? 'Booking Unavailable',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _accountBlockerMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 14, height: 1.45),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        label: const Text('Go Back'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reserve Parking')),

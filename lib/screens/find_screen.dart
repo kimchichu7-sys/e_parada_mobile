@@ -45,10 +45,8 @@ class _FindScreenState extends State<FindScreen> {
   List<ParkingSpace> _allSpaces = const [];
   ParkingSpace? _selectedSpace;
   int? _expandedSpaceId;
-  int? _hoveredSpaceId;
 
-  bool _isSpaceExpanded(int spaceId) =>
-      _expandedSpaceId == spaceId || _hoveredSpaceId == spaceId;
+  bool _isSpaceExpanded(int spaceId) => _expandedSpaceId == spaceId;
 
   // Filter state
   String _searchQuery = '';
@@ -57,6 +55,9 @@ class _FindScreenState extends State<FindScreen> {
   late DateTime _exitDate;
   late TimeOfDay _exitTime;
   String _selectedVehicleType = '';
+  double _radiusKm = 10.0; // Default 10 km (0 = All distances)
+  LatLng? _radiusCenter;
+  bool _radiusUserSelected = false;
   bool _onlyFavorites = false;
   _FindViewMode _viewMode = _FindViewMode.map;
 
@@ -206,13 +207,53 @@ class _FindScreenState extends State<FindScreen> {
       );
   }
 
+  LatLng _activeRadiusCenter([List<ParkingSpace>? source]) {
+    if (_radiusCenter != null) return _radiusCenter!;
+    if (_currentLocation != null) return _currentLocation!;
+    final list = source ?? _allSpaces;
+    for (final s in list) {
+      if (s.latitude != null &&
+          s.longitude != null &&
+          s.isAvailable &&
+          !s.isClosed &&
+          !s.isSoldOut) {
+        return LatLng(s.latitude!, s.longitude!);
+      }
+    }
+    return _fallbackCenter;
+  }
+
+  static double _haversineKm(LatLng a, LatLng b) {
+    const earthRadiusKm = 6371.0;
+    final dLat = (b.latitude - a.latitude) * math.pi / 180.0;
+    final dLng = (b.longitude - a.longitude) * math.pi / 180.0;
+    final lat1 = a.latitude * math.pi / 180.0;
+    final lat2 = b.latitude * math.pi / 180.0;
+    final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1) *
+            math.cos(lat2) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return 2 * earthRadiusKm * math.atan2(math.sqrt(h), math.sqrt(1 - h));
+  }
+
+  bool get _shouldEnforceRadius =>
+      _radiusKm > 0 &&
+      (_currentLocation != null || _radiusCenter != null || _radiusUserSelected);
+
   List<ParkingSpace> _getFilteredSpaces([List<ParkingSpace>? source]) {
     final query = _searchQuery.trim().toLowerCase();
     final vehicle = _selectedVehicleType.trim().toLowerCase();
     final favIds = FavoritesService.getFavoriteIds();
     final targetList = source ?? _allSpaces;
+    final center = _activeRadiusCenter(targetList);
 
-    final baseFiltered = targetList.where((space) {
+    final availableMatchingFilters = targetList.where((space) {
+      // Hide unavailable, closed, or sold-out parking spaces from discovery & map
+      if (!space.isAvailable || space.isClosed || space.isSoldOut || space.availableSlotsCount <= 0) {
+        return false;
+      }
+
       if (_onlyFavorites && !favIds.contains(space.id)) {
         return false;
       }
@@ -227,18 +268,32 @@ class _FindScreenState extends State<FindScreen> {
       return true;
     }).toList();
 
-    if (query.isEmpty) {
-      return baseFiltered;
+    // Direct name/address search always surfaces matching open spaces even outside GPS radius
+    if (query.isNotEmpty) {
+      final queryMatches = availableMatchingFilters.where((space) {
+        final nameMatch = space.name.toLowerCase().contains(query);
+        final addrMatch = space.address.toLowerCase().contains(query);
+        return nameMatch || addrMatch;
+      }).toList();
+      if (queryMatches.isNotEmpty) {
+        return queryMatches;
+      }
     }
 
-    final queryMatches = baseFiltered.where((space) {
-      final nameMatch = space.name.toLowerCase().contains(query);
-      final addrMatch = space.address.toLowerCase().contains(query);
-      return nameMatch || addrMatch;
-    }).toList();
+    if (!_shouldEnforceRadius) {
+      return availableMatchingFilters;
+    }
 
-    // If direct matches exist, return them; otherwise keep spaces on the map so pins don't vanish!
-    return queryMatches.isNotEmpty ? queryMatches : baseFiltered;
+    return availableMatchingFilters.where((space) {
+      if (space.latitude != null && space.longitude != null) {
+        final distKm = _haversineKm(
+          center,
+          LatLng(space.latitude!, space.longitude!),
+        );
+        if (distKm > _radiusKm) return false;
+      }
+      return true;
+    }).toList();
   }
 
   Future<void> _searchAndMoveToPlace(String rawQuery) async {
@@ -258,14 +313,13 @@ class _FindScreenState extends State<FindScreen> {
     }
 
     if (matchedSpace != null && matchedSpace.latitude != null && matchedSpace.longitude != null) {
+      final pt = LatLng(matchedSpace.latitude!, matchedSpace.longitude!);
       setState(() {
         _selectedSpace = matchedSpace;
+        _radiusCenter = pt;
         _showSearchHereButton = false;
       });
-      _moveCamera(
-        LatLng(matchedSpace.latitude!, matchedSpace.longitude!),
-        16.0,
-      );
+      _moveCamera(pt, 16.0);
       _showToast('Found parking at: ${matchedSpace.name}');
       return;
     }
@@ -302,6 +356,7 @@ class _FindScreenState extends State<FindScreen> {
     for (final entry in knownHubs.entries) {
       if (qLower.contains(entry.key)) {
         final pt = entry.value;
+        setState(() => _radiusCenter = pt);
         _moveCamera(pt, 15.5);
         _showToast('Moved map to ${entry.key.toUpperCase()}');
         return;
@@ -312,6 +367,7 @@ class _FindScreenState extends State<FindScreen> {
     try {
       final geoPt = await ApiService.geocodeAddress(query);
       if (geoPt != null) {
+        if (mounted) setState(() => _radiusCenter = geoPt);
         _moveCamera(geoPt, 15.5);
         _showToast('Moved map to $query');
         return;
@@ -555,14 +611,14 @@ class _FindScreenState extends State<FindScreen> {
         Marker(
           key: ValueKey('space_${space.id}_$isSelected'),
           point: pt,
-          width: 96,
-          height: 44,
+          width: 146,
+          height: 54,
           alignment: Alignment.topCenter,
-          child: PricePinBadge(
+          child: _RichParkingMapPin(
             price: rate,
-            isAvailable: space.isAvailable,
-            isClosed: space.isClosed,
-            isSoldOut: space.isSoldOut,
+            supportedVehicles: space.supportedVehicles,
+            availableSlots: space.availableSlotsCount,
+            liveAvailableByType: space.liveAvailableByVehicleType,
             isSelected: isSelected,
             onTap: () {
               setState(() {
@@ -607,6 +663,130 @@ class _FindScreenState extends State<FindScreen> {
                       else
                         _buildGridView(spaces),
 
+                      // Top-left Exit Map & Radius Indicator Overlay
+                      if (_viewMode == _FindViewMode.map)
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          right: 10,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              Material(
+                                color: Colors.white.withValues(alpha: 0.96),
+                                elevation: 4,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => setState(() {
+                                    _selectedSpace = null;
+                                    _viewMode = _FindViewMode.grid;
+                                  }),
+                                  child: const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 7,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                        SizedBox(width: 5),
+                                        Text(
+                                          'Exit Map',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_radiusKm > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF173B64)
+                                        .withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black26,
+                                        blurRadius: 6,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.radar_rounded,
+                                        size: 14,
+                                        color: Color(0xFFFFDE70),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        'Vicinity: ${_radiusKm.toInt()} km (${spaces.length} open)',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (_radiusKm > 0 && spaces.isEmpty)
+                                Material(
+                                  color: const Color(0xFFFFDE70),
+                                  elevation: 4,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => setState(() => _radiusKm = 0),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 7,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.zoom_out_map_rounded,
+                                            size: 15,
+                                            color: Color(0xFF173B64),
+                                          ),
+                                          SizedBox(width: 5),
+                                          Text(
+                                            'Expand / Show All',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFF173B64),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+
                       // Bottom Floating Selected Space Card (Matches Screenshot 2)
                       if (_viewMode == _FindViewMode.map && _selectedSpace != null)
                         Positioned(
@@ -625,7 +805,16 @@ class _FindScreenState extends State<FindScreen> {
                           child: Center(
                             child: ElevatedButton.icon(
                               onPressed: () {
+                                LatLng? cameraCenter;
+                                if (_mapReady) {
+                                  try {
+                                    cameraCenter = _mapController.camera.center;
+                                  } catch (_) {}
+                                }
                                 setState(() {
+                                  if (cameraCenter != null) {
+                                    _radiusCenter = cameraCenter;
+                                  }
                                   _showSearchHereButton = false;
                                 });
                                 _showToast('Searching around this map location...');
@@ -985,7 +1174,61 @@ class _FindScreenState extends State<FindScreen> {
 
                 const SizedBox(width: 8),
 
-                // 3. VEHICLE TYPE widget
+                // 3. VICINITY RADIUS widget
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: chipBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: chipBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'VICINITY RADIUS',
+                        style: TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      DropdownButtonHideUnderline(
+                        child: DropdownButton<double>(
+                          value: _radiusKm,
+                          dropdownColor: chipDropdownBg,
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Color(0xFFFFDE70), size: 16),
+                          isDense: true,
+                          style: const TextStyle(
+                            color: Color(0xFFFFDE70),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 2.0, child: Text('Within 2 km')),
+                            DropdownMenuItem(value: 5.0, child: Text('Within 5 km')),
+                            DropdownMenuItem(value: 10.0, child: Text('Within 10 km (Reco)')),
+                            DropdownMenuItem(value: 20.0, child: Text('Within 20 km')),
+                            DropdownMenuItem(value: 0.0, child: Text('All Distances')),
+                          ],
+                          onChanged: (val) {
+                            if (val == null) return;
+                            setState(() {
+                              _radiusKm = val;
+                              _radiusUserSelected = val > 0;
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(width: 8),
+
+                // 4. VEHICLE TYPE widget
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -1182,6 +1425,19 @@ class _FindScreenState extends State<FindScreen> {
           userAgentPackageName: 'com.eparada.app',
           maxZoom: 20,
         ),
+        if (_radiusKm > 0)
+          CircleLayer(
+            circles: [
+              CircleMarker(
+                point: _activeRadiusCenter(spaces),
+                radius: _radiusKm * 1000.0,
+                useRadiusInMeter: true,
+                color: const Color(0xFF0284C7).withValues(alpha: 0.09),
+                borderColor: const Color(0xFF0284C7).withValues(alpha: 0.72),
+                borderStrokeWidth: 2.0,
+              ),
+            ],
+          ),
         MarkerLayer(
           markers: _buildMarkers(spaces),
         ),
@@ -1266,17 +1522,49 @@ class _FindScreenState extends State<FindScreen> {
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        rowSlots[i].vehicleTypes.isNotEmpty
-                            ? rowSlots[i].vehicleTypes.first
-                            : 'Bay',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFFCBD5E1),
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (rowSlots[i].vehicleTypes.any(
+                            (v) => v.toLowerCase().contains('motor'),
+                          ))
+                            const Icon(
+                              Icons.two_wheeler_rounded,
+                              size: 11,
+                              color: Color(0xFFFFDE70),
+                            ),
+                          if (rowSlots[i].vehicleTypes.any(
+                            (v) => !v.toLowerCase().contains('motor'),
+                          )) ...[
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.directions_car_rounded,
+                              size: 11,
+                              color: Color(0xFFBAE6FD),
+                            ),
+                          ],
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              rowSlots[i].motorcycleCapacity > 1 &&
+                                      rowSlots[i].vehicleTypes.any(
+                                        (v) => v.toLowerCase().contains('motor'),
+                                      )
+                                  ? '${rowSlots[i].remainingMotorcycleSpots}/${rowSlots[i].motorcycleCapacity}m'
+                                  : (rowSlots[i].vehicleTypes.isNotEmpty
+                                      ? rowSlots[i].vehicleTypes.first
+                                      : 'Bay'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1407,16 +1695,13 @@ class _FindScreenState extends State<FindScreen> {
     final hours = _calculateDurationHours();
     final expanded = _isSpaceExpanded(space.id);
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hoveredSpaceId = space.id),
-      onExit: (_) => setState(() => _hoveredSpaceId = null),
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _expandedSpaceId = (_expandedSpaceId == space.id) ? null : space.id;
-          });
-        },
-        child: AnimatedSize(
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _expandedSpaceId = (_expandedSpaceId == space.id) ? null : space.id;
+        });
+      },
+      child: AnimatedSize(
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
           child: Container(
@@ -1621,7 +1906,6 @@ class _FindScreenState extends State<FindScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -1636,9 +1920,11 @@ class _FindScreenState extends State<FindScreen> {
           children: [
             const Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF94A3B8)),
             const SizedBox(height: 12),
-            const Text(
-              'No parking spaces match your criteria',
-              style: TextStyle(
+            Text(
+              _radiusKm > 0
+                  ? 'No available spaces within ${_radiusKm.toInt()} km'
+                  : 'No available parking spaces match your criteria',
+              style: const TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 15,
                 color: Color(0xFF334155),
@@ -1646,7 +1932,7 @@ class _FindScreenState extends State<FindScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Try clearing filters or searching another area.',
+              'Closed or sold-out spaces are hidden. Expand radius or reset filters.',
               style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -1656,10 +1942,11 @@ class _FindScreenState extends State<FindScreen> {
                   _searchController.clear();
                   _searchQuery = '';
                   _selectedVehicleType = '';
+                  _radiusKm = 0.0;
                   _onlyFavorites = false;
                 });
               },
-              child: const Text('Reset All Filters'),
+              child: Text(_radiusKm > 0 ? 'Expand / Show All Distances' : 'Reset All Filters'),
             ),
           ],
         ),
@@ -1674,10 +1961,7 @@ class _FindScreenState extends State<FindScreen> {
         final rate = parkingHourlyRate(space) ?? 20.0;
         final expanded = _isSpaceExpanded(space.id);
 
-        return MouseRegion(
-          onEnter: (_) => setState(() => _hoveredSpaceId = space.id),
-          onExit: (_) => setState(() => _hoveredSpaceId = null),
-          child: Card(
+        return Card(
             elevation: expanded ? 4 : 1.5,
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
@@ -1933,7 +2217,6 @@ class _FindScreenState extends State<FindScreen> {
                 ),
               ),
             ),
-          ),
         );
       },
     );
@@ -1945,4 +2228,133 @@ class _FindScreenState extends State<FindScreen> {
     final period = time.period == DayPeriod.am ? 'AM' : 'PM';
     return '${hour.toString().padLeft(2, '0')}:$minute $period';
   }
+}
+
+class _RichParkingMapPin extends StatelessWidget {
+  const _RichParkingMapPin({
+    required this.price,
+    required this.supportedVehicles,
+    required this.availableSlots,
+    required this.liveAvailableByType,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final double price;
+  final List<String> supportedVehicles;
+  final int availableSlots;
+  final Map<String, int> liveAvailableByType;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMoto = supportedVehicles.any(
+      (v) => v.toLowerCase().contains('motor'),
+    );
+    final hasCar = supportedVehicles.any(
+      (v) => v.toLowerCase() == 'car' || v.toLowerCase().contains('suv'),
+    );
+    final hasVan = supportedVehicles.any(
+      (v) => v.toLowerCase().contains('van') || v.toLowerCase().contains('pickup'),
+    );
+    final motoOpen = liveAvailableByType['Motorcycle'];
+
+    final bgColor = isSelected ? const Color(0xFFFFDE70) : const Color(0xFF173B64);
+    final fgColor = isSelected ? const Color(0xFF173B64) : Colors.white;
+    final borderColor = isSelected ? const Color(0xFF173B64) : Colors.white;
+    final priceText = price <= 0
+        ? 'Free'
+        : (price % 1 == 0 ? '₱${price.toInt()}' : '₱${price.toStringAsFixed(0)}');
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: borderColor, width: isSelected ? 2.2 : 1.6),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  priceText,
+                  style: TextStyle(
+                    color: fgColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (hasMoto) ...[
+                  Icon(Icons.two_wheeler_rounded, size: 13, color: isSelected ? const Color(0xFF173B64) : const Color(0xFFFFDE70)),
+                  if (motoOpen != null && motoOpen > 0) ...[
+                    const SizedBox(width: 1),
+                    Text(
+                      '$motoOpen',
+                      style: TextStyle(
+                        color: isSelected ? const Color(0xFF173B64) : const Color(0xFFFFDE70),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ],
+                if (hasCar) ...[
+                  const SizedBox(width: 3),
+                  Icon(Icons.directions_car_rounded, size: 13, color: fgColor),
+                ],
+                if (hasVan) ...[
+                  const SizedBox(width: 2),
+                  Icon(Icons.airport_shuttle_rounded, size: 12, color: fgColor),
+                ],
+                if (!hasMoto && !hasCar && !hasVan) ...[
+                  const SizedBox(width: 2),
+                  Icon(Icons.local_parking_rounded, size: 13, color: fgColor),
+                ],
+              ],
+            ),
+          ),
+          CustomPaint(
+            size: const Size(12, 6),
+            painter: _PinTipPainter(color: bgColor),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinTipPainter extends CustomPainter {
+  const _PinTipPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..lineTo(size.width, 0)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PinTipPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

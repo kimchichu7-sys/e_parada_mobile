@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../models/admin_models.dart';
 import '../services/admin_operations_service.dart';
+import '../widgets/export_records_sheet.dart';
 import 'admin_settings_screen.dart';
 
 class AdminOperationsScreen extends StatefulWidget {
@@ -88,6 +89,11 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
           iconTheme: IconThemeData(color: appBarFg),
           actionsIconTheme: IconThemeData(color: appBarFg),
           actions: [
+            IconButton(
+              tooltip: 'Download Admin Records (CSV / PDF)',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () => ExportRecordsSheet.show(context, role: 'admin'),
+            ),
             IconButton(
               tooltip: 'Platform Policy Settings',
               icon: const Icon(Icons.tune_rounded),

@@ -6,36 +6,58 @@ import '../config/app_theme.dart';
 import '../models/admin_models.dart';
 import '../services/admin_operations_service.dart';
 
-enum _ReviewKind { accounts, vehicles, spaces }
+enum AdminReviewKind { accounts, vehicles, spaces }
 
 class AdminReviewsScreen extends StatefulWidget {
-  const AdminReviewsScreen({super.key});
+  const AdminReviewsScreen({
+    super.key,
+    this.initialKind = AdminReviewKind.accounts,
+    this.initialStatus = 'pending',
+  });
+
+  final AdminReviewKind initialKind;
+  final String initialStatus;
 
   @override
   State<AdminReviewsScreen> createState() => _AdminReviewsScreenState();
 }
 
 class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
-  _ReviewKind _kind = _ReviewKind.accounts;
-  String _status = 'pending';
+  late AdminReviewKind _kind;
+  late String _status;
   bool _acting = false;
   late Future<List<dynamic>> _future;
 
   @override
   void initState() {
     super.initState();
+    _kind = widget.initialKind;
+    _status = widget.initialStatus;
     _future = _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminReviewsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialKind != widget.initialKind ||
+        oldWidget.initialStatus != widget.initialStatus) {
+      setState(() {
+        _kind = widget.initialKind;
+        _status = widget.initialStatus;
+        _future = _load();
+      });
+    }
   }
 
   Future<List<dynamic>> _load() {
     return switch (_kind) {
-      _ReviewKind.accounts => AdminOperationsService.fetchUsers(
+      AdminReviewKind.accounts => AdminOperationsService.fetchUsers(
         status: _status.isEmpty ? null : _status,
       ),
-      _ReviewKind.vehicles => AdminOperationsService.fetchVehicles(
+      AdminReviewKind.vehicles => AdminOperationsService.fetchVehicles(
         status: _status.isEmpty ? null : _status,
       ),
-      _ReviewKind.spaces => AdminOperationsService.fetchSpaces(
+      AdminReviewKind.spaces => AdminOperationsService.fetchSpaces(
         status: _status.isEmpty ? null : _status,
       ),
     };
@@ -49,7 +71,7 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
     await request;
   }
 
-  void _changeKind(_ReviewKind kind) {
+  void _changeKind(AdminReviewKind kind) {
     if (_kind == kind) return;
     setState(() {
       _kind = kind;
@@ -688,6 +710,24 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
             );
           }
         },
+        onDeactivate: item.isActive
+            ? () async {
+                final reason = await _reasonDialog('Disable ${item.name}');
+                if (reason != null) {
+                  await _perform(
+                    () => AdminOperationsService.deactivateUser(
+                      item.id,
+                      reason: reason,
+                    ),
+                  );
+                }
+              }
+            : null,
+        onReactivate: !item.isActive
+            ? () => _perform(
+                () => AdminOperationsService.reactivateUser(item.id),
+              )
+            : null,
       );
     }
     if (item is AdminVehicleReview) {
@@ -809,34 +849,37 @@ class _ReviewToolbar extends StatelessWidget {
     required this.onStatusChanged,
   });
 
-  final _ReviewKind kind;
+  final AdminReviewKind kind;
   final String status;
-  final ValueChanged<_ReviewKind> onKindChanged;
+  final ValueChanged<AdminReviewKind> onKindChanged;
   final ValueChanged<String> onStatusChanged;
 
   @override
   Widget build(BuildContext context) {
+    final statuses = kind == AdminReviewKind.accounts
+        ? const ['', 'pending', 'approved', 'rejected', 'inactive']
+        : const ['', 'pending', 'approved', 'rejected'];
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
         child: Column(
           children: [
-            SegmentedButton<_ReviewKind>(
+            SegmentedButton<AdminReviewKind>(
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(
-                  value: _ReviewKind.accounts,
+                  value: AdminReviewKind.accounts,
                   label: Text('Accounts'),
                   icon: Icon(Icons.people_outline),
                 ),
                 ButtonSegment(
-                  value: _ReviewKind.vehicles,
+                  value: AdminReviewKind.vehicles,
                   label: Text('Vehicles'),
                   icon: Icon(Icons.directions_car_outlined),
                 ),
                 ButtonSegment(
-                  value: _ReviewKind.spaces,
+                  value: AdminReviewKind.spaces,
                   label: Text('Spaces'),
                   icon: Icon(Icons.local_parking_outlined),
                 ),
@@ -849,14 +892,15 @@ class _ReviewToolbar extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (final value in const [
-                    '',
-                    'pending',
-                    'approved',
-                    'rejected',
-                  ]) ...[
+                  for (final value in statuses) ...[
                     ChoiceChip(
-                      label: Text(value.isEmpty ? 'All' : _title(value)),
+                      label: Text(
+                        value.isEmpty
+                            ? 'All'
+                            : (value == 'inactive'
+                                ? 'Inactive / Disabled'
+                                : _title(value)),
+                      ),
                       selected: status == value,
                       onSelected: (_) => onStatusChanged(value),
                     ),
@@ -879,6 +923,8 @@ class _AccountCard extends StatelessWidget {
     required this.onDocumentBack,
     required this.onApprove,
     required this.onReject,
+    this.onDeactivate,
+    this.onReactivate,
   });
 
   final AdminUserReview user;
@@ -886,25 +932,54 @@ class _AccountCard extends StatelessWidget {
   final VoidCallback? onDocumentBack;
   final VoidCallback onApprove;
   final VoidCallback onReject;
+  final VoidCallback? onDeactivate;
+  final VoidCallback? onReactivate;
 
   @override
   Widget build(BuildContext context) {
     return _ReviewCard(
-      icon: Icons.person_search_outlined,
+      icon: user.isActive ? Icons.person_search_outlined : Icons.person_off_outlined,
       title: user.name,
       subtitle: '${_title(user.role.replaceAll('_', ' '))} | ${user.email}',
-      status: user.status,
+      status: user.isActive ? user.status : 'inactive',
       details: [
+        'ID Submitted: ${user.idType}',
         '${user.emailVerified ? 'Verified' : 'Unverified'} email',
         '${user.vehiclesCount} registered vehicle(s)',
+        if (user.violationsCount > 0)
+          'Preserved violations / incident records: ${user.violationsCount}',
+        if (!user.isActive && user.deactivationReason.isNotEmpty)
+          'Deactivation reason: ${user.deactivationReason}',
         if (user.notes.isNotEmpty) 'Notes: ${user.notes}',
       ],
-      primaryAction: user.status == 'pending' ? onApprove : null,
-      secondaryAction: user.status == 'pending' ? onReject : null,
+      primaryAction: user.isActive && user.status == 'pending' ? onApprove : null,
+      secondaryAction: user.isActive && user.status == 'pending' ? onReject : null,
       documentAction: onDocument,
-      documentLabel: user.role == 'driver' ? 'License front' : user.idType,
+      documentLabel: user.role == 'driver' ? 'ID / License front' : '${user.idType} (Front)',
       secondaryDocumentAction: onDocumentBack,
-      secondaryDocumentLabel: 'License back',
+      secondaryDocumentLabel: 'ID / License back',
+      extraActions: [
+        if (onDeactivate != null)
+          OutlinedButton.icon(
+            onPressed: onDeactivate,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFDC2626),
+              side: const BorderSide(color: Color(0xFFFCA5A5)),
+            ),
+            icon: const Icon(Icons.person_off_outlined, size: 18),
+            label: const Text('Disable Account'),
+          ),
+        if (onReactivate != null)
+          FilledButton.icon(
+            onPressed: onReactivate,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.restore_rounded, size: 18),
+            label: const Text('Reactivate Account'),
+          ),
+      ],
     );
   }
 }
@@ -1348,12 +1423,20 @@ class _ReviewCard extends StatelessWidget {
                   if (secondaryAction != null)
                     OutlinedButton.icon(
                       onPressed: secondaryAction,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      ),
                       icon: const Icon(Icons.close),
                       label: const Text('Reject'),
                     ),
                   if (primaryAction != null)
                     FilledButton.icon(
                       onPressed: primaryAction,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                      ),
                       icon: const Icon(Icons.check),
                       label: const Text('Approve'),
                     ),
@@ -1396,12 +1479,12 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final color = switch (status) {
-      'approved' => Colors.green,
-      'rejected' => colors.error,
-      _ => Colors.orange,
+      'approved' => const Color(0xFF16A34A),
+      'rejected' || 'inactive' => const Color(0xFFDC2626),
+      _ => const Color(0xFFD97706),
     };
+    final label = status == 'inactive' ? 'Inactive / Disabled' : _title(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -1410,7 +1493,7 @@ class _StatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        _title(status),
+        label,
         style: TextStyle(color: color, fontWeight: FontWeight.w800),
       ),
     );

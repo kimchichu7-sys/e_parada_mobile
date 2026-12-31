@@ -30,6 +30,18 @@ class AdminOperationsService {
     fallback: 'Account rejected.',
   );
 
+  static Future<String> deactivateUser(int id, {String reason = ''}) => _action(
+    'admin/users/$id/deactivate',
+    {'reason': reason},
+    fallback: 'Account disabled. Records preserved.',
+  );
+
+  static Future<String> reactivateUser(int id) => _action(
+    'admin/users/$id/reactivate',
+    const {},
+    fallback: 'Account reactivated.',
+  );
+
   static Future<Uint8List> identityDocument(int id) {
     return _privateImage('admin/users/$id/identity-document');
   }

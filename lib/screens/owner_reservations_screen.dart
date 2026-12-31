@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/owner_reservation.dart';
 import '../services/owner_operations_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/digital_receipt_dialog.dart';
+import '../widgets/export_records_sheet.dart';
 import '../widgets/reservation_credential_dialog.dart';
 import 'incident_reports_list_screen.dart';
 import 'reservation_conversation_screen.dart';
@@ -124,11 +126,10 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString()),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Reservation Action Failed',
+        message: error.toString(),
       );
       await _refresh();
     } finally {
@@ -397,6 +398,14 @@ class _OwnerReservationsScreenState extends State<OwnerReservationsScreen> {
         title: const Text('Reservation Requests'),
         actions: [
           IconButton(
+            tooltip: 'Download Owner Reports (CSV / PDF)',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () => ExportRecordsSheet.show(
+              context,
+              role: 'parking_owner',
+            ),
+          ),
+          IconButton(
             tooltip: 'Space Damage & Incident Reports',
             icon: const Icon(Icons.report_problem_outlined),
             onPressed: () {
@@ -539,7 +548,7 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
-class _ReservationCard extends StatelessWidget {
+class _ReservationCard extends StatefulWidget {
   const _ReservationCard({
     required this.reservation,
     required this.disabled,
@@ -566,41 +575,197 @@ class _ReservationCard extends StatelessWidget {
   final VoidCallback onReceipt;
   final VoidCallback onContact;
 
+  static String _title(String value) {
+    if (value.isEmpty) return value;
+    return value
+        .split('_')
+        .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+        .join(' ');
+  }
+
+  @override
+  State<_ReservationCard> createState() => _ReservationCardState();
+}
+
+class _ReservationCardState extends State<_ReservationCard> {
+  bool _expanded = false;
+
+  static IconData _vehicleIconFor(String label) {
+    final lower = label.toLowerCase();
+    if (lower.contains('motor')) return Icons.two_wheeler_rounded;
+    if (lower.contains('van') || lower.contains('pickup') || lower.contains('truck')) {
+      return Icons.airport_shuttle_rounded;
+    }
+    return Icons.directions_car_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final reservation = widget.reservation;
+    final disabled = widget.disabled;
+    final onApprove = widget.onApprove;
+    final onReject = widget.onReject;
+    final onCancel = widget.onCancel;
+    final onMarkPaid = widget.onMarkPaid;
+    final onApproveExtension = widget.onApproveExtension;
+    final onRejectExtension = widget.onRejectExtension;
+    final onViewPaymentProof = widget.onViewPaymentProof;
+    final onReceipt = widget.onReceipt;
+    final onContact = widget.onContact;
+
     final colors = Theme.of(context).colorScheme;
     final statusColor = _statusColor(reservation.status, colors);
+    final vehicleIcon = _vehicleIconFor(reservation.vehicleLabel);
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        reservation.parkingSpaceName,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w900),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${Validators.formatReservationNumber(reservation.backupReference, id: reservation.id)} | ${reservation.slotLabel}',
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
+            // Collapsible Summary Header
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(vehicleIcon, size: 19, color: statusColor),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${reservation.driverName} · ${reservation.parkingSpaceName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${Validators.formatReservationNumber(reservation.backupReference, id: reservation.id)} | ${reservation.slotLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _Badge(label: reservation.status, color: statusColor),
+                        const SizedBox(width: 4),
+                        Icon(
+                          _expanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          color: colors.onSurfaceVariant,
+                          size: 24,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.schedule_outlined,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '${reservation.scheduleLabel} • ${reservation.vehicleLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _expanded ? 'Hide details' : 'Details',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                _Badge(label: reservation.status, color: statusColor),
-              ],
+              ),
             ),
-            const Divider(height: 28),
+
+            // Quick Primary CTA stays visible on Pending / Payment-To-Confirm even while collapsed
+            if (!_expanded && (reservation.isPending || reservation.canMarkPaid)) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (reservation.isPending)
+                    FilledButton.icon(
+                      onPressed: disabled ? null : onApprove,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.check_circle_outline, size: 17),
+                      label: const Text('Approve'),
+                    ),
+                  if (reservation.isPending)
+                    OutlinedButton.icon(
+                      onPressed: disabled ? null : onReject,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        side: const BorderSide(color: Color(0xFFDC2626)),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.block_outlined, size: 17),
+                      label: const Text('Reject'),
+                    ),
+                  if (reservation.canMarkPaid)
+                    FilledButton.icon(
+                      onPressed: disabled ? null : onMarkPaid,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.verified_outlined, size: 17),
+                      label: Text(
+                        reservation.paymentMethod.toLowerCase() == 'cash'
+                            ? 'Confirm Cash Payment'
+                            : 'Verify Payment',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+
+            if (_expanded) ...[
+            const Divider(height: 24),
             ReservationProgressTracker(
               status: reservation.status,
               paymentStatus: reservation.paymentStatus,
@@ -615,7 +780,7 @@ class _ReservationCard extends StatelessWidget {
               subtitle: reservation.backupReference,
             ),
             _DetailRow(
-              icon: Icons.directions_car_outlined,
+              icon: vehicleIcon,
               title: reservation.vehicleLabel,
               subtitle: 'Verify this vehicle when it arrives.',
             ),
@@ -845,11 +1010,11 @@ class _ReservationCard extends StatelessWidget {
                       icon: const Icon(Icons.timer_off_outlined),
                       label: const Text('Reject extension'),
                     ),
-                  if (reservation.canCancel)
+                  if (reservation.canCancel && !reservation.isPending)
                     TextButton.icon(
                       onPressed: disabled ? null : onCancel,
                       style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFFEF4444),
+                        foregroundColor: const Color(0xFFDC2626),
                       ),
                       icon: const Icon(Icons.cancel_outlined),
                       label: const Text('Cancel'),
@@ -857,27 +1022,20 @@ class _ReservationCard extends StatelessWidget {
                 ],
               ),
             ],
+            ],
           ],
         ),
       ),
     );
   }
 
-  static String _title(String value) {
-    if (value.isEmpty) return value;
-    return value
-        .split('_')
-        .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
-        .join(' ');
-  }
+  static String _title(String value) => _ReservationCard._title(value);
 
   static Color _statusColor(String status, ColorScheme colors) {
     return switch (status.toLowerCase()) {
-      'approved' => const Color(0xFF10B981),
-      'completed' => const Color(0xFF2563EB),
-      'rejected' => const Color(0xFFEF4444),
-      'cancelled' => const Color(0xFFEF4444),
-      _ => const Color(0xFFF59E0B),
+      'approved' || 'completed' => const Color(0xFF16A34A), // Common Green
+      'rejected' || 'cancelled' || 'no_show' => const Color(0xFFDC2626), // Common Red
+      _ => const Color(0xFFD97706), // Common Yellow/Amber
     };
   }
 }
