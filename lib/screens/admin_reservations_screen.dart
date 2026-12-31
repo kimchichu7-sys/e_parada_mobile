@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../models/admin_models.dart';
 import '../services/admin_operations_service.dart';
+import '../widgets/app_error_dialog.dart';
 
 class AdminReservationsScreen extends StatefulWidget {
   const AdminReservationsScreen({super.key});
@@ -143,11 +144,10 @@ class _AdminReservationsScreenState extends State<AdminReservationsScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString()),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Update Reservation',
+        message: error.toString(),
       );
     } finally {
       if (mounted) setState(() => _acting = false);

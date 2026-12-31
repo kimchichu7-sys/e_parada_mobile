@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart' hide Path;
 
 import '../models/owner_parking_space.dart';
 import '../models/parking_layout_config.dart';
+import '../widgets/app_error_dialog.dart';
 import '../services/api_client.dart';
 import '../services/owner_operations_service.dart';
 import '../utils/geotag_helper.dart';
@@ -390,12 +391,10 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
             .replaceFirst('ApiException: ', '')
             .replaceFirst('Exception: ', '');
         setState(() => _errorMessage = cleanMsg);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(cleanMsg),
-            backgroundColor: Colors.red.shade700,
-            duration: const Duration(seconds: 5),
-          ),
+        await AppErrorDialog.show(
+          context,
+          title: 'Unable to Save Parking Space',
+          message: cleanMsg,
         );
       }
     } finally {
@@ -986,9 +985,11 @@ class _OwnerSpaceFormScreenState extends State<OwnerSpaceFormScreen> {
       value?.trim().isNotEmpty == true ? null : 'This field is required.';
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppErrorDialog.showWarning(
+      context,
+      title: 'Parking Space Warning',
+      message: message,
+    );
   }
 
   static TimeOfDay? _parseTime(String? value) {

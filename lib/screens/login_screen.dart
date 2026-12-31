@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/push_notification_handler.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/forgot_password_dialog.dart';
 import '../widgets/server_connection_dialog.dart';
 import 'main_navigation_screen.dart';
@@ -26,7 +27,14 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _errorMessage;
 
   Future<void> _handleLogin() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Check Your Login Details',
+        message: 'Please enter a valid email address and password before signing in.',
+      );
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -50,7 +58,15 @@ class _LoginScreenState extends State<LoginScreen> {
         (_) => false,
       );
     } catch (error) {
-      if (mounted) setState(() => _errorMessage = error.toString());
+      if (mounted) {
+        final msg = error.toString();
+        setState(() => _errorMessage = msg);
+        await AppErrorDialog.show(
+          context,
+          title: 'Sign-In Failed',
+          message: msg,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

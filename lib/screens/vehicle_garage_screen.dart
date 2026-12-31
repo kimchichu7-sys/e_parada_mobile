@@ -8,6 +8,7 @@ import '../services/api_client.dart';
 import '../services/vehicle_service.dart';
 import '../utils/photo_quality_checker.dart';
 import '../utils/registration_validation.dart';
+import '../widgets/app_error_dialog.dart';
 import '../widgets/photo_quality_banner.dart';
 import '../widgets/vehicle_catalog_fields.dart';
 
@@ -101,9 +102,11 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      await AppErrorDialog.show(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+        title: 'Unable to Delete Vehicle',
+        message: error.toString(),
+      );
     }
   }
 
@@ -161,8 +164,10 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString())),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Update Co-Driver',
+        message: error.toString(),
       );
     }
   }
@@ -205,8 +210,10 @@ class _VehicleGarageScreenState extends State<VehicleGarageScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString())),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Update Co-Driver',
+        message: error.toString(),
       );
     }
   }

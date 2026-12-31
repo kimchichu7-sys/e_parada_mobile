@@ -250,23 +250,80 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
         _draftRestored = restored;
         _loading = false;
       });
-      if (approved.isNotEmpty) await _checkAvailability();
+      if (approved.isNotEmpty) await _checkAvailability(showPopup: false);
     } catch (error) {
       if (!mounted) return;
       final hasOfflineDraft = draft != null;
+      final msg = hasOfflineDraft
+          ? '${error.toString()} (Your unfinished booking draft is saved locally and will restore once you reconnect.)'
+          : error.toString();
       setState(() {
         _draftRestored = hasOfflineDraft;
-        _error = hasOfflineDraft
-            ? '${error.toString()} (Your unfinished booking draft is saved locally and will restore once you reconnect.)'
-            : error.toString();
+        _error = msg;
         _loading = false;
       });
+      AppErrorDialog.showWarning(
+        context,
+        title: 'Unable to Load Booking Details',
+        message: msg,
+      );
     }
   }
 
-  Future<void> _checkAvailability() async {
+  String? _validateScheduleLocally() {
+    final now = DateTime.now();
+    final startDt = DateTime(
+      _startDate.year,
+      _startDate.month,
+      _startDate.day,
+      _startTime.hour,
+      _startTime.minute,
+    );
+    final endDt = DateTime(
+      _endDate.year,
+      _endDate.month,
+      _endDate.day,
+      _endTime.hour,
+      _endTime.minute,
+    );
+    if (startDt.isBefore(now.subtract(const Duration(minutes: 2)))) {
+      return 'Choose a future schedule with an end later than its start.';
+    }
+    if (!endDt.isAfter(startDt)) {
+      return 'End date and time must be later than the start date and time.';
+    }
+    final maxDate = DateTime(now.year, now.month, now.day).add(const Duration(days: 7));
+    final startOnly = DateTime(_startDate.year, _startDate.month, _startDate.day);
+    final endOnly = DateTime(_endDate.year, _endDate.month, _endDate.day);
+    if (startOnly.isAfter(maxDate) || endOnly.isAfter(maxDate)) {
+      return 'Advance reservations can only be booked up to 7 days ahead.';
+    }
+    return null;
+  }
+
+  Future<void> _checkAvailability({bool showPopup = true}) async {
     final vehicle = _vehicle;
     if (vehicle == null || _checking) return;
+
+    final scheduleWarning = _validateScheduleLocally();
+    if (scheduleWarning != null) {
+      _persistDraft();
+      final fullMsg = '$scheduleWarning (Your booking progress has been saved as a draft.)';
+      setState(() {
+        _availability = null;
+        _slot = null;
+        _error = fullMsg;
+      });
+      if (showPopup && mounted) {
+        await AppErrorDialog.showWarning(
+          context,
+          title: 'Schedule Warning',
+          message: fullMsg,
+        );
+      }
+      return;
+    }
+
     setState(() {
       _checking = true;
       _error = null;
@@ -300,11 +357,19 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
     } catch (error) {
       if (!mounted) return;
       _persistDraft();
+      final msg =
+          '${error.toString()} (Your booking progress has been saved as a draft.)';
       setState(() {
         _availability = null;
-        _error =
-            '${error.toString()} (Your booking progress has been saved as a draft.)';
+        _error = msg;
       });
+      if (showPopup) {
+        await AppErrorDialog.showWarning(
+          context,
+          title: 'Availability Warning',
+          message: msg,
+        );
+      }
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -380,6 +445,14 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       _slot = null;
     });
     _persistDraft();
+    final warning = _validateScheduleLocally();
+    if (warning != null && mounted) {
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Schedule Warning',
+        message: warning,
+      );
+    }
   }
 
   Future<void> _pickTime(bool start) async {
@@ -398,6 +471,14 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
       _slot = null;
     });
     _persistDraft();
+    final warning = _validateScheduleLocally();
+    if (warning != null && mounted) {
+      await AppErrorDialog.showWarning(
+        context,
+        title: 'Schedule Warning',
+        message: warning,
+      );
+    }
   }
 
   void _showError(Object error) {
@@ -724,7 +805,11 @@ class _ReserveParkingScreenState extends State<ReserveParkingScreen> {
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
-                    _MessageCard(icon: Icons.info_outline, message: _error!),
+                    _MessageCard(
+                      icon: Icons.warning_amber_rounded,
+                      message: _error!,
+                      isWarning: true,
+                    ),
                   ],
                   if (_availability != null) ...[
                     const SizedBox(height: 16),
@@ -868,22 +953,53 @@ class _PickerTile extends StatelessWidget {
 }
 
 class _MessageCard extends StatelessWidget {
-  const _MessageCard({required this.icon, required this.message});
+  const _MessageCard({
+    required this.icon,
+    required this.message,
+    this.isWarning = false,
+  });
 
   final IconData icon;
   final String message;
+  final bool isWarning;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = const Color(0xFFD97706);
+
     return Card(
+      color: isWarning
+          ? (isDark
+              ? accent.withValues(alpha: 0.16)
+              : const Color(0xFFFFFBEB))
+          : null,
+      shape: isWarning
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: accent.withValues(alpha: 0.45)),
+            )
+          : null,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon),
+            Icon(icon, color: isWarning ? accent : null),
             const SizedBox(width: 12),
-            Expanded(child: Text(message)),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontWeight: isWarning ? FontWeight.w600 : FontWeight.normal,
+                  color: isWarning
+                      ? (isDark
+                          ? const Color(0xFFFDE68A)
+                          : const Color(0xFF92400E))
+                      : null,
+                ),
+              ),
+            ),
           ],
         ),
       ),

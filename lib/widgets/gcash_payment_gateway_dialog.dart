@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/paymongo_service.dart';
 import '../services/reservation_service.dart';
+import 'app_error_dialog.dart';
 
 class GcashPaymentResult {
   const GcashPaymentResult({
@@ -146,11 +147,10 @@ class _GcashPaymentGatewayDialogState extends State<GcashPaymentGatewayDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _processing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not start PayMongo checkout: $e'),
-          backgroundColor: Colors.red.shade700,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'PayMongo Checkout Error',
+        message: 'Could not start PayMongo checkout: $e',
       );
     }
   }
@@ -429,8 +429,10 @@ class _GcashPaymentGatewayDialogState extends State<GcashPaymentGatewayDialog> {
             ),
             onPressed: () {
               if (_phoneController.text.trim().length < 11) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter an 11-digit GCash mobile number.')),
+                AppErrorDialog.showWarning(
+                  context,
+                  title: 'Invalid Mobile Number',
+                  message: 'Please enter an 11-digit GCash mobile number.',
                 );
                 return;
               }
@@ -446,8 +448,10 @@ class _GcashPaymentGatewayDialogState extends State<GcashPaymentGatewayDialog> {
             ),
             onPressed: () {
               if (_phoneController.text.trim().length < 11) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter an 11-digit GCash mobile number.')),
+                AppErrorDialog.showWarning(
+                  context,
+                  title: 'Invalid Mobile Number',
+                  message: 'Please enter an 11-digit GCash mobile number.',
                 );
                 return;
               }
@@ -639,8 +643,10 @@ class _GcashPaymentGatewayDialogState extends State<GcashPaymentGatewayDialog> {
                 ),
                 onPressed: () {
                   if (_pinController.text.length < 4) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please enter a 4-digit MPIN.')),
+                    AppErrorDialog.showWarning(
+                      context,
+                      title: 'Invalid MPIN',
+                      message: 'Please enter a 4-digit MPIN to authorize payment.',
                     );
                     return;
                   }

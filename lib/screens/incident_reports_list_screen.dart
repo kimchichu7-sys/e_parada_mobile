@@ -102,12 +102,10 @@ class _IncidentReportsListScreenState extends State<IncidentReportsListScreen> {
             onPressed: () {
               final text = controller.text.trim();
               if (text.length < 10) {
-                ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Please enter at least 10 characters of official findings.',
-                    ),
-                  ),
+                AppErrorDialog.showWarning(
+                  dialogCtx,
+                  title: 'More Details Required',
+                  message: 'Please enter at least 10 characters of official findings.',
                 );
                 return;
               }
@@ -143,11 +141,10 @@ class _IncidentReportsListScreenState extends State<IncidentReportsListScreen> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString()),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Issue Report',
+        message: error.toString(),
       );
     } finally {
       if (mounted) setState(() => _acting = false);

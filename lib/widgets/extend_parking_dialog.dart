@@ -3,6 +3,7 @@ import '../config/app_theme.dart';
 import '../models/driver_reservation.dart';
 import '../services/reservation_service.dart';
 import '../utils/validators.dart';
+import 'app_error_dialog.dart';
 
 class ExtendParkingDialog extends StatefulWidget {
   const ExtendParkingDialog({super.key, required this.reservation});
@@ -92,11 +93,10 @@ class _ExtendParkingDialogState extends State<ExtendParkingDialog> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: $e'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Extension Request Failed',
+        message: e.toString(),
       );
     } finally {
       if (mounted) setState(() => _submitting = false);

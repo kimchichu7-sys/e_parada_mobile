@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../widgets/app_error_dialog.dart';
 
 class AdminSettingsScreen extends StatefulWidget {
   const AdminSettingsScreen({super.key});
@@ -95,11 +96,10 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to save settings: $error'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Unable to Save Settings',
+        message: error.toString(),
       );
     } finally {
       if (mounted) setState(() => _saving = false);

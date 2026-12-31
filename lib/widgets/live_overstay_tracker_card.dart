@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../models/driver_reservation.dart';
 import '../services/reservation_service.dart';
+import 'app_error_dialog.dart';
 import 'extend_parking_dialog.dart';
 
 enum ParkingSessionPhase {
@@ -285,11 +286,10 @@ class _LiveOverstayTrackerCardState extends State<LiveOverstayTrackerCard> {
       widget.onExtensionRequested?.call();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to request extension: $e'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await AppErrorDialog.show(
+        context,
+        title: 'Extension Request Failed',
+        message: 'Failed to request extension: $e',
       );
     }
   }

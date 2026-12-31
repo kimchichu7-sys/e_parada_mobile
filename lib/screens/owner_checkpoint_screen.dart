@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/checkpoint_transaction.dart';
 import '../models/owner_parking_space.dart';
 import '../services/owner_operations_service.dart';
+import '../widgets/app_error_dialog.dart';
 import 'qr_scanner_screen.dart';
 
 class OwnerCheckpointScreen extends StatefulWidget {
@@ -224,8 +225,10 @@ class _OwnerCheckpointScreenState extends State<OwnerCheckpointScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    AppErrorDialog.showWarning(
+      context,
+      title: 'Checkpoint Validation Warning',
+      message: message,
     );
   }
 
