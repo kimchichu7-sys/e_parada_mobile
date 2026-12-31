@@ -64,6 +64,28 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    (function () {
+      try {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            regs.forEach(function (reg) {
+              if (reg.scope && reg.scope.indexOf('/app') !== -1) {
+                reg.unregister();
+              }
+            });
+          }).catch(function () {});
+        }
+        if ('caches' in window) {
+          caches.keys().then(function (keys) {
+            keys.forEach(function (k) {
+              if (k.indexOf('flutter') !== -1) caches.delete(k);
+            });
+          }).catch(function () {});
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
   <script src="google_maps_config.js"></script>
 </body>
